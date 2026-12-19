@@ -1,0 +1,13 @@
+{
+  "name": "no-mercy-lan-server",
+  "version": "1.0.0",
+  "description": "Standalone offline Local Wi-Fi / Hotspot LAN relay server for NO MERCY",
+  "main": "server.js",
+  "type": "module",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "dependencies": {
+    "ws": "^8.18.0"
+  }
+}

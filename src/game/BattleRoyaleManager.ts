@@ -1,0 +1,959 @@
+import * as THREE from 'three';
+import { AllyNameplateInfo } from './AlliedSquadManager';
+import { ArenaCollisionWorld, sampleRampHeight } from './CollisionTypes';
+import { SoldierModelFactory, SoldierRig, TeamColor } from './SoldierModel';
+import { hasTacticalLineOfSight, pickCoverPoint } from './TacticalCover';
+
+const BR_BOT_NAMES = [
+  'K. VANCE', 'R. MERCER', 'D. KOWALSKI',
+  'V. KANE', 'D. VOLKOV', 'S. REZA', 'J. WARD', 'M. CROSS',
+  'A. NOVAK', 'R. HARKER', 'L. CHEN', 'T. SATO', 'E. ROSSI',
+  'B. GRANT', 'N. FARIS',
+];
+
+export interface BRBot {
+  id: number;
+  name: string;
+  squadId: number; // 0 = Player's squad
+  team: TeamColor;
+  rig: SoldierRig;
+  position: THREE.Vector3;
+  velocity: THREE.Vector3;
+  hp: number;
+  maxHp: number;
+  speed: number;
+  radius: number;
+  coverTarget: THREE.Vector3 | null;
+  coverTimer: number;
+  strafeDir: number;
+  strafeTimer: number;
+  burstRemaining: number;
+  burstCooldown: number;
+  shotIntervalTimer: number;
+  flashTimer: number;
+  staggerTimer: number;
+  downed: boolean;
+  bleedoutTimer: number;
+  dead: boolean;
+  deathTimer: number;
+  fallTiltDir: number;
+  inPlane: boolean;
+  dropping: boolean;
+  dropDelay: number;
+  dropTargetPos: THREE.Vector3;
+  chuteGroup: THREE.Group;
+}
+
+export interface BRZoneState {
+  centerX: number;
+  centerZ: number;
+  radius: number;
+  phase: number;
+  dps: number;
+}
+
+export interface BRCallbacks {
+  onBotShoot: (
+    muzzlePos: THREE.Vector3,
+    targetPos: THREE.Vector3,
+    shooterPos: THREE.Vector3,
+    shooterName: string,
+    shooterTeam: TeamColor,
+    hitPlayer: boolean,
+    damage: number
+  ) => void;
+  onBotKilled: (
+    killerName: string,
+    killerTeam: TeamColor,
+    victimName: string,
+    victimTeam: TeamColor,
+    pos: THREE.Vector3,
+    isHeadshot: boolean
+  ) => void;
+  isSmokeBlocked: (a: THREE.Vector3, b: THREE.Vector3) => boolean;
+}
+
+export class BattleRoyaleManager {
+  private readonly scene: THREE.Scene;
+  private collision: ArenaCollisionWorld;
+  private arenaShootables: THREE.Object3D[];
+  private coverPoints: THREE.Vector3[];
+  private readonly callbacks: BRCallbacks;
+
+  private readonly bots: BRBot[] = [];
+  private readonly botMap = new Map<number, BRBot>();
+  private readonly losRaycaster = new THREE.Raycaster();
+  private nextId = 2001;
+  private nvgActive = false;
+
+  // Shrinking Toxic Red Smoke Zone (176m x 176m expanded map)
+  private readonly zoneMesh: THREE.Mesh;
+  private readonly zoneRingMesh: THREE.Mesh;
+  private readonly zoneMat: THREE.MeshBasicMaterial;
+  private zoneCenterX = 0;
+  private zoneCenterZ = 0;
+  private zoneRadius = 90;
+  private zoneElapsed = 0;
+  private readonly zoneMaxDuration = 135;
+
+  // Warm-up + Helicopter Flight Parachute Drop
+  private warmupActive = false;
+  private dropElapsed = 0;
+  private readonly flightStart = new THREE.Vector3(-76, 34, -36);
+  private readonly flightEnd = new THREE.Vector3(76, 34, 36);
+  private flightDuration = 16;
+  private readonly sharedChuteGeo = new THREE.SphereGeometry(1.15, 10, 6, 0, Math.PI * 2, 0, Math.PI * 0.45);
+  private readonly sharedChuteMatEnemy = new THREE.MeshStandardMaterial({
+    color: 0x2f343a,
+    roughness: 0.85,
+    side: THREE.DoubleSide,
+  });
+  private readonly sharedChuteMatAlly = new THREE.MeshStandardMaterial({
+    color: 0x166534,
+    roughness: 0.85,
+    side: THREE.DoubleSide,
+  });
+  private readonly heliTempPos = new THREE.Vector3();
+
+  constructor(
+    scene: THREE.Scene,
+    collision: ArenaCollisionWorld,
+    arenaShootables: THREE.Object3D[],
+    coverPoints: THREE.Vector3[],
+    callbacks: BRCallbacks
+  ) {
+    this.scene = scene;
+    this.collision = collision;
+    this.arenaShootables = arenaShootables;
+    this.coverPoints = coverPoints;
+    this.callbacks = callbacks;
+
+    this.zoneMat = new THREE.MeshBasicMaterial({
+      color: 0xdc2626,
+      transparent: true,
+      opacity: 0.28,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+    });
+    this.zoneMesh = new THREE.Mesh(
+      new THREE.CylinderGeometry(1, 1, 26, 48, 1, true),
+      this.zoneMat
+    );
+    this.zoneMesh.position.y = 13;
+    this.zoneMesh.visible = false;
+    this.scene.add(this.zoneMesh);
+
+    this.zoneRingMesh = new THREE.Mesh(
+      new THREE.RingGeometry(0.985, 1.0, 48),
+      new THREE.MeshBasicMaterial({
+        color: 0xff2a38,
+        transparent: true,
+        opacity: 0.85,
+        side: THREE.DoubleSide,
+      })
+    );
+    this.zoneRingMesh.rotation.x = -Math.PI / 2;
+    this.zoneRingMesh.position.y = 0.06;
+    this.zoneRingMesh.visible = false;
+    this.scene.add(this.zoneRingMesh);
+  }
+
+  public setMapData(
+    collision: ArenaCollisionWorld,
+    arenaShootables: THREE.Object3D[],
+    coverPoints: THREE.Vector3[]
+  ): void {
+    this.collision = collision;
+    this.arenaShootables = arenaShootables;
+    this.coverPoints = coverPoints;
+  }
+
+  public startWarmup(isSquad: boolean, playerTeam: TeamColor): void {
+    this.reset();
+    this.warmupActive = true;
+    this.zoneCenterX = 0;
+    this.zoneCenterZ = 0;
+    this.zoneRadius = 95;
+    this.zoneElapsed = 0;
+    this.zoneMesh.visible = false;
+    this.zoneRingMesh.visible = false;
+
+    const enemyTeam: TeamColor = playerTeam === 'red' ? 'green' : 'red';
+    const squadAllyCount = isSquad ? 3 : 0;
+
+    for (let i = 0; i < 15; i++) {
+      const isAlly = i < squadAllyCount;
+      const squadId = isAlly ? 0 : isSquad ? Math.floor((i - squadAllyCount) / 3) + 1 : i + 1;
+      const team: TeamColor = isAlly ? playerTeam : enemyTeam;
+      const angle = (i / 15) * Math.PI * 2;
+      const dist = 12 + (i % 4) * 5;
+      const pos = new THREE.Vector3(Math.cos(angle) * dist, 0, Math.sin(angle) * dist);
+      this.spawnBot(
+        BR_BOT_NAMES[i % BR_BOT_NAMES.length],
+        squadId,
+        team,
+        isAlly ? 'ally' : i % 3 === 0 ? 'rusher' : 'rifleman',
+        pos,
+        false,
+        0,
+        pos.clone()
+      );
+    }
+  }
+
+  public startMatch(
+    isSquad: boolean,
+    playerTeam: TeamColor,
+    flightStart?: THREE.Vector3,
+    flightEnd?: THREE.Vector3,
+    flightDuration = 16,
+    pois: { x: number; z: number }[] = []
+  ): void {
+    this.reset();
+    this.warmupActive = false;
+    this.dropElapsed = 0;
+    if (flightStart) this.flightStart.copy(flightStart);
+    if (flightEnd) this.flightEnd.copy(flightEnd);
+    this.flightDuration = flightDuration;
+
+    this.zoneCenterX = (Math.random() - 0.5) * 32;
+    this.zoneCenterZ = (Math.random() - 0.5) * 32;
+    this.zoneRadius = 90;
+    this.zoneElapsed = 0;
+    this.zoneMesh.visible = true;
+    this.zoneRingMesh.visible = true;
+    this.syncZoneMeshes();
+
+    const enemyTeam: TeamColor = playerTeam === 'red' ? 'green' : 'red';
+    const squadAllyCount = isSquad ? 3 : 0;
+
+    // All 15 AI bots board the helicopter and parachute toward POIs at staggered intervals
+    for (let i = 0; i < 15; i++) {
+      const isAlly = i < squadAllyCount;
+      const squadId = isAlly ? 0 : isSquad ? Math.floor((i - squadAllyCount) / 3) + 1 : i + 1;
+      const team: TeamColor = isAlly ? playerTeam : enemyTeam;
+
+      const poi =
+        pois.length > 0
+          ? pois[i % pois.length]
+          : { x: Math.cos(i * 1.1) * 45, z: Math.sin(i * 1.1) * 45 };
+      const targetPos = new THREE.Vector3(
+        THREE.MathUtils.clamp(poi.x + (Math.random() - 0.5) * 22, -78, 78),
+        0,
+        THREE.MathUtils.clamp(poi.z + (Math.random() - 0.5) * 22, -78, 78)
+      );
+      const dropDelay = isAlly ? 2.2 + i * 0.45 : 0.7 + (i / 15) * 9.5 + Math.random() * 0.8;
+
+      this.spawnBot(
+        BR_BOT_NAMES[i % BR_BOT_NAMES.length],
+        squadId,
+        team,
+        isAlly ? 'ally' : i % 3 === 0 ? 'rusher' : 'rifleman',
+        this.flightStart.clone(),
+        true,
+        dropDelay,
+        targetPos
+      );
+    }
+  }
+
+  private createBotChuteGroup(isAlly: boolean): THREE.Group {
+    const g = new THREE.Group();
+    const canopy = new THREE.Mesh(
+      this.sharedChuteGeo,
+      isAlly ? this.sharedChuteMatAlly : this.sharedChuteMatEnemy
+    );
+    canopy.position.y = 2.65;
+    g.add(canopy);
+    g.visible = false;
+    return g;
+  }
+
+  private spawnBot(
+    name: string,
+    squadId: number,
+    team: TeamColor,
+    role: 'ally' | 'rusher' | 'rifleman',
+    pos: THREE.Vector3,
+    startInPlane: boolean,
+    dropDelay: number,
+    dropTargetPos: THREE.Vector3
+  ): void {
+    const id = this.nextId++;
+    const rig = SoldierModelFactory.createSoldier(id, team, role);
+    rig.irLaserMesh.visible = this.nvgActive && !startInPlane;
+    rig.root.position.copy(pos);
+    rig.root.visible = !startInPlane;
+
+    const chuteGroup = this.createBotChuteGroup(squadId === 0);
+    rig.root.add(chuteGroup);
+    this.scene.add(rig.root);
+
+    const bot: BRBot = {
+      id,
+      name,
+      squadId,
+      team,
+      rig,
+      position: pos,
+      velocity: new THREE.Vector3(),
+      hp: 100,
+      maxHp: 100,
+      speed: role === 'rusher' ? 5.2 : 4.2,
+      radius: 0.44,
+      coverTarget: null,
+      coverTimer: 2 + Math.random() * 3,
+      strafeDir: Math.random() > 0.5 ? 1 : -1,
+      strafeTimer: 1.5 + Math.random() * 1.5,
+      burstRemaining: 0,
+      burstCooldown: 1.2 + Math.random() * 1.2,
+      shotIntervalTimer: 0,
+      flashTimer: 0,
+      staggerTimer: 0,
+      downed: false,
+      bleedoutTimer: 18,
+      dead: false,
+      deathTimer: 0,
+      fallTiltDir: 1,
+      inPlane: startInPlane,
+      dropping: false,
+      dropDelay,
+      dropTargetPos,
+      chuteGroup,
+    };
+
+    this.bots.push(bot);
+    this.botMap.set(id, bot);
+  }
+
+  public reset(): void {
+    for (const b of this.bots) {
+      this.scene.remove(b.rig.root);
+    }
+    this.bots.length = 0;
+    this.botMap.clear();
+    this.zoneMesh.visible = false;
+    this.zoneRingMesh.visible = false;
+  }
+
+  public setNvgActive(active: boolean): void {
+    this.nvgActive = active;
+    for (const b of this.bots) {
+      b.rig.irLaserMesh.visible = active && !b.dead && !b.downed;
+    }
+  }
+
+  public getZoneState(): BRZoneState {
+    const progress = Math.min(1, this.zoneElapsed / this.zoneMaxDuration);
+    const phase = Math.min(4, Math.floor(progress * 4) + 1);
+    return {
+      centerX: this.zoneCenterX,
+      centerZ: this.zoneCenterZ,
+      radius: this.zoneRadius,
+      phase,
+      dps: 3 + phase * 2,
+    };
+  }
+
+  public isOutsideZone(pos: THREE.Vector3): boolean {
+    const dx = pos.x - this.zoneCenterX;
+    const dz = pos.z - this.zoneCenterZ;
+    return Math.hypot(dx, dz) > this.zoneRadius;
+  }
+
+  public getAliveCombatantCount(playerAlive: boolean): number {
+    let count = playerAlive ? 1 : 0;
+    for (const b of this.bots) {
+      if (!b.dead) count++;
+    }
+    return count;
+  }
+
+  public getAliveEnemyBotCount(): number {
+    let count = 0;
+    for (const b of this.bots) {
+      if (!b.dead && b.squadId !== 0) count++;
+    }
+    return count;
+  }
+
+  public getAliveSquadMateCount(): number {
+    let count = 0;
+    for (const b of this.bots) {
+      if (!b.dead && b.squadId === 0) count++;
+    }
+    return count;
+  }
+
+  public getHitMeshes(): THREE.Object3D[] {
+    const list: THREE.Object3D[] = [];
+    for (const b of this.bots) {
+      if (!b.dead && !b.inPlane && b.squadId !== 0) {
+        list.push(...b.rig.hitMeshes);
+      }
+    }
+    return list;
+  }
+
+  private readonly allyPositionsScratch: THREE.Vector3[] = [];
+  private readonly enemyPositionsScratch: THREE.Vector3[] = [];
+
+  public getAllyPositions(): THREE.Vector3[] {
+    this.allyPositionsScratch.length = 0;
+    for (let i = 0; i < this.bots.length; i++) {
+      const b = this.bots[i];
+      if (!b.dead && b.squadId === 0) {
+        this.allyPositionsScratch.push(b.position);
+      }
+    }
+    return this.allyPositionsScratch;
+  }
+
+  public getEnemyPositions(): THREE.Vector3[] {
+    this.enemyPositionsScratch.length = 0;
+    for (let i = 0; i < this.bots.length; i++) {
+      const b = this.bots[i];
+      if (!b.dead && !b.inPlane && b.squadId !== 0) {
+        this.enemyPositionsScratch.push(b.position);
+      }
+    }
+    return this.enemyPositionsScratch;
+  }
+
+  public getAllyNameplates(): AllyNameplateInfo[] {
+    const list: AllyNameplateInfo[] = [];
+    for (const b of this.bots) {
+      if (!b.dead && b.squadId === 0) {
+        list.push({
+          id: b.id,
+          name: b.downed ? `DOWNED (${Math.ceil(b.bleedoutTimer)}s)` : b.name,
+          hp: b.downed ? b.bleedoutTimer : b.hp,
+          maxHp: b.downed ? 18 : b.maxHp,
+          team: b.team,
+          worldHeadPos: new THREE.Vector3(
+            b.position.x,
+            b.position.y + (b.downed ? 1.1 : 2.02),
+            b.position.z
+          ),
+        });
+      }
+    }
+    return list;
+  }
+
+  public findNearestDownedAlly(playerPos: THREE.Vector3): { id: number; name: string } | null {
+    for (const b of this.bots) {
+      if (!b.dead && b.downed && b.squadId === 0) {
+        if (b.position.distanceTo(playerPos) < 2.8) {
+          return { id: b.id, name: b.name };
+        }
+      }
+    }
+    return null;
+  }
+
+  public reviveAlly(allyId: number): void {
+    const bot = this.botMap.get(allyId);
+    if (!bot || bot.dead || !bot.downed) return;
+    bot.downed = false;
+    bot.hp = 55;
+    bot.rig.root.rotation.x = 0;
+    bot.rig.irLaserMesh.visible = this.nvgActive;
+  }
+
+  public getSpectateTargets(): { id: number; name: string; position: THREE.Vector3; yaw: number }[] {
+    const list: { id: number; name: string; position: THREE.Vector3; yaw: number }[] = [];
+    for (const b of this.bots) {
+      if (!b.dead && !b.downed) {
+        list.push({
+          id: b.id,
+          name: b.name,
+          position: b.position,
+          yaw: b.rig.root.rotation.y,
+        });
+      }
+    }
+    return list;
+  }
+
+  public applyDamage(
+    botId: number,
+    baseDamage: number,
+    isHeadshot: boolean,
+    killerName: string,
+    killerTeam: TeamColor
+  ): {
+    killed: boolean;
+    damageApplied: number;
+    remainingHp: number;
+    victimName: string;
+    victimTeam: TeamColor;
+    pos: THREE.Vector3;
+  } | null {
+    const bot = this.botMap.get(botId);
+    if (!bot || bot.dead) return null;
+
+    const finalDmg = isHeadshot ? baseDamage * 2 : baseDamage;
+    bot.hp -= finalDmg;
+    bot.flashTimer = 0.12;
+    bot.staggerTimer = isHeadshot ? 0.22 : 0.12;
+    bot.rig.armorMat.emissive.setHex(0xff3b3b);
+    bot.rig.armorMat.emissiveIntensity = 1.9;
+
+    const clampedHp = Math.max(0, Math.round(bot.hp));
+    if (bot.hp <= 0) {
+      // Warm-up: instant heal + relocate so zero deaths / eliminations happen
+      if (this.warmupActive) {
+        bot.hp = bot.maxHp;
+        return {
+          killed: false,
+          damageApplied: finalDmg,
+          remainingHp: bot.maxHp,
+          victimName: bot.name,
+          victimTeam: bot.team,
+          pos: bot.position.clone(),
+        };
+      }
+
+      // Allied squadmates enter Downed state first if not already downed
+      if (bot.squadId === 0 && !bot.downed) {
+        bot.downed = true;
+        bot.hp = 0;
+        bot.bleedoutTimer = 18;
+        bot.rig.irLaserMesh.visible = false;
+        return {
+          killed: false,
+          damageApplied: finalDmg,
+          remainingHp: 0,
+          victimName: bot.name,
+          victimTeam: bot.team,
+          pos: bot.position.clone(),
+        };
+      }
+
+      bot.dead = true;
+      bot.deathTimer = 0;
+      bot.fallTiltDir = Math.random() > 0.5 ? 1 : -1;
+      bot.rig.irLaserMesh.visible = false;
+      bot.rig.visorMat.emissiveIntensity = 0;
+      this.callbacks.onBotKilled(
+        killerName,
+        killerTeam,
+        bot.name,
+        bot.team,
+        bot.position.clone(),
+        isHeadshot
+      );
+      return {
+        killed: true,
+        damageApplied: finalDmg,
+        remainingHp: 0,
+        victimName: bot.name,
+        victimTeam: bot.team,
+        pos: bot.position.clone(),
+      };
+    }
+
+    return {
+      killed: false,
+      damageApplied: finalDmg,
+      remainingHp: clampedHp,
+      victimName: bot.name,
+      victimTeam: bot.team,
+      pos: bot.position.clone(),
+    };
+  }
+
+  public applySplashDamage(
+    center: THREE.Vector3,
+    radius: number,
+    maxDamage: number,
+    killerName: string,
+    killerTeam: TeamColor,
+    excludeSquadId?: number
+  ): number {
+    let kills = 0;
+    for (const b of this.bots) {
+      if (b.dead || (excludeSquadId !== undefined && b.squadId === excludeSquadId)) continue;
+      const dist = b.position.distanceTo(center);
+      if (dist <= radius) {
+        const dmg = Math.round(maxDamage * Math.max(0.2, 1 - dist / radius));
+        const res = this.applyDamage(b.id, dmg, false, killerName, killerTeam);
+        if (res?.killed) kills++;
+      }
+    }
+    return kills;
+  }
+
+  public update(
+    dt: number,
+    playerPos: THREE.Vector3 | null,
+    playerTeam: TeamColor,
+    isAirbornePhase = false,
+    airdropPos: THREE.Vector3 | null = null
+  ): void {
+    this.dropElapsed += dt;
+
+    // 1. Shrink Toxic Red Smoke Zone smoothly once combatants land (135s: 90m -> 5m)
+    if (!this.warmupActive && !isAirbornePhase) {
+      this.zoneElapsed += dt;
+      const t = Math.min(1, this.zoneElapsed / this.zoneMaxDuration);
+      this.zoneRadius = THREE.MathUtils.lerp(90, 5.0, t);
+      this.syncZoneMeshes();
+    }
+
+    const zoneDps = this.getZoneState().dps;
+    const desiredDir = new THREE.Vector3();
+    const toTarget = new THREE.Vector3();
+
+    const flightFrac = Math.min(1, this.dropElapsed / Math.max(1, this.flightDuration));
+    this.heliTempPos.lerpVectors(this.flightStart, this.flightEnd, flightFrac);
+
+    for (let i = this.bots.length - 1; i >= 0; i--) {
+      const b = this.bots[i];
+
+      if (b.dead) {
+        b.deathTimer += dt;
+        b.rig.playDeathAnim(b.deathTimer, b.fallTiltDir);
+        b.rig.root.position.y = b.position.y - Math.min(1, b.deathTimer / 0.38) * 0.14;
+        if (b.deathTimer >= 1.3) {
+          this.scene.remove(b.rig.root);
+          this.botMap.delete(b.id);
+          this.bots.splice(i, 1);
+        }
+        continue;
+      }
+
+      // 1b. Aboard Helicopter -> Staggered Parachute Ejection
+      if (b.inPlane) {
+        b.position.copy(this.heliTempPos);
+        if (this.dropElapsed >= b.dropDelay) {
+          b.inPlane = false;
+          b.dropping = true;
+          b.position.x += (Math.random() - 0.5) * 2.5;
+          b.position.z += (Math.random() - 0.5) * 2.5;
+          b.rig.root.position.copy(b.position);
+          b.rig.root.visible = true;
+          b.chuteGroup.visible = true;
+          b.rig.irLaserMesh.visible = this.nvgActive;
+        }
+        continue;
+      }
+
+      if (b.dropping) {
+        const dx = b.dropTargetPos.x - b.position.x;
+        const dz = b.dropTargetPos.z - b.position.z;
+        const horizDist = Math.hypot(dx, dz);
+        if (horizDist > 1.2) {
+          const glideSpeed = 10.8;
+          b.position.x += (dx / horizDist) * glideSpeed * dt;
+          b.position.z += (dz / horizDist) * glideSpeed * dt;
+          b.rig.root.rotation.y = Math.atan2(dx, dz);
+        }
+        b.position.y -= 6.4 * dt;
+        b.chuteGroup.rotation.z = Math.sin(this.dropElapsed * 2.4 + b.id) * 0.08;
+        b.rig.root.position.copy(b.position);
+        b.rig.setAnimState(dt, 0.2, 0, false, 0);
+
+        const groundY = this.sampleGroundY(b.position.x, b.position.z, b.position.y + 0.5);
+        if (b.position.y <= groundY + 0.05) {
+          b.position.y = groundY;
+          b.dropping = false;
+          b.chuteGroup.visible = false;
+          b.rig.root.position.copy(b.position);
+        }
+        continue;
+      }
+
+      if (b.downed) {
+        b.bleedoutTimer -= dt;
+        b.rig.root.rotation.x = -0.75;
+        b.rig.root.position.y = b.position.y - 0.35;
+        if (b.bleedoutTimer <= 0) {
+          b.dead = true;
+          b.deathTimer = 0;
+          this.callbacks.onBotKilled('RED ZONE', 'red', b.name, b.team, b.position.clone(), false);
+        }
+        continue;
+      }
+
+      // Red Smoke Zone damage to bots outside circle (disabled during Warm-up)
+      if (!this.warmupActive && this.isOutsideZone(b.position)) {
+        b.hp -= zoneDps * dt;
+        if (b.hp <= 0) {
+          b.dead = true;
+          b.deathTimer = 0;
+          b.rig.irLaserMesh.visible = false;
+          this.callbacks.onBotKilled('RED ZONE', 'red', b.name, b.team, b.position.clone(), false);
+          continue;
+        }
+      }
+
+      if (b.flashTimer > 0) {
+        b.flashTimer -= dt;
+        b.rig.armorMat.emissive.setHex(b.flashTimer > 0 ? 0xff3b3b : 0x000000);
+        b.rig.armorMat.emissiveIntensity = b.flashTimer > 0 ? 1.9 : 0;
+      }
+      if (b.staggerTimer > 0) {
+        b.staggerTimer = Math.max(0, b.staggerTimer - dt);
+      }
+
+      // Find nearest hostile combatant (player if alive & diff squad, or another bot from diff squad)
+      let targetPos: THREE.Vector3 | null = null;
+      let targetBot: BRBot | null = null;
+      let bestDistSq = Infinity;
+
+      if (playerPos && b.squadId !== 0) {
+        bestDistSq = b.position.distanceToSquared(playerPos);
+        targetPos = playerPos;
+      }
+
+      for (const other of this.bots) {
+        if (other.dead || other.downed || other.inPlane || other.dropping || other.squadId === b.squadId) continue;
+        const dSq = b.position.distanceToSquared(other.position);
+        if (dSq < bestDistSq) {
+          bestDistSq = dSq;
+          targetPos = other.position;
+          targetBot = other;
+        }
+      }
+
+      // Move inside safe zone first if near or outside border
+      const distFromZoneCenter = Math.hypot(
+        b.position.x - this.zoneCenterX,
+        b.position.z - this.zoneCenterZ
+      );
+      const outsideSafe = !this.warmupActive && distFromZoneCenter > this.zoneRadius * 0.85;
+
+      b.coverTimer -= dt;
+      if (b.coverTimer <= 0 || !b.coverTarget) {
+        b.coverTimer = 3.2 + Math.random() * 2.5;
+        if (outsideSafe) {
+          b.coverTarget = new THREE.Vector3(
+            this.zoneCenterX + (Math.random() - 0.5) * this.zoneRadius * 0.5,
+            0,
+            this.zoneCenterZ + (Math.random() - 0.5) * this.zoneRadius * 0.5
+          );
+        } else if (
+          airdropPos &&
+          b.position.distanceToSquared(airdropPos) < 52 * 52 &&
+          Math.random() < 0.45
+        ) {
+          // Nearby bots converge around landed Airdrops for firefights
+          b.coverTarget = new THREE.Vector3(
+            airdropPos.x + (Math.random() - 0.5) * 8,
+            0,
+            airdropPos.z + (Math.random() - 0.5) * 8
+          );
+        } else if (targetPos) {
+          b.coverTarget = pickCoverPoint(b.position, targetPos, 10, 22, this.coverPoints);
+        }
+      }
+
+      const navTarget =
+        b.coverTarget ?? new THREE.Vector3(this.zoneCenterX, 0, this.zoneCenterZ);
+      toTarget.subVectors(navTarget, b.position);
+      toTarget.y = 0;
+      const navDist = toTarget.length();
+      if (navDist > 0.001) toTarget.divideScalar(navDist);
+
+      b.strafeTimer -= dt;
+      if (b.strafeTimer <= 0) {
+        b.strafeTimer = 1.4 + Math.random() * 1.6;
+        b.strafeDir *= -1;
+      }
+
+      const right = new THREE.Vector3(-toTarget.z, 0, toTarget.x);
+      desiredDir.set(0, 0, 0);
+      if (navDist > 1.5) {
+        desiredDir.copy(toTarget).addScaledVector(right, b.strafeDir * 0.25);
+      } else {
+        desiredDir.addScaledVector(right, b.strafeDir * 0.65);
+      }
+
+      desiredDir.addScaledVector(this.computeAvoidance(b.position, desiredDir), 1.4);
+
+      for (let j = 0; j < this.bots.length; j++) {
+        if (i === j || this.bots[j].dead) continue;
+        const dx = b.position.x - this.bots[j].position.x;
+        const dz = b.position.z - this.bots[j].position.z;
+        const dSq = dx * dx + dz * dz;
+        if (dSq > 0.001 && dSq < 2.25) {
+          const d = Math.sqrt(dSq);
+          desiredDir.x += (dx / d) * (1.5 - d);
+          desiredDir.z += (dz / d) * (1.5 - d);
+        }
+      }
+
+      if (desiredDir.lengthSq() > 0.001) desiredDir.normalize();
+
+      const spd = b.staggerTimer > 0 ? b.speed * 0.3 : b.speed;
+      b.velocity.x = THREE.MathUtils.lerp(b.velocity.x, desiredDir.x * spd, Math.min(1, dt * 8));
+      b.velocity.z = THREE.MathUtils.lerp(b.velocity.z, desiredDir.z * spd, Math.min(1, dt * 8));
+
+      b.position.x += b.velocity.x * dt;
+      this.resolveAxis(b, 'x', b.velocity.x * dt);
+      b.position.z += b.velocity.z * dt;
+      this.resolveAxis(b, 'z', b.velocity.z * dt);
+      b.position.y = this.sampleGroundY(b.position.x, b.position.z, b.position.y + 0.4);
+      b.rig.root.position.copy(b.position);
+
+      const lookAtPos = targetPos ?? navTarget;
+      const targetYaw = Math.atan2(lookAtPos.x - b.position.x, lookAtPos.z - b.position.z);
+      b.rig.root.rotation.y = lerpAngle(b.rig.root.rotation.y, targetYaw, Math.min(1, dt * 9));
+
+      const horizSpeed = Math.hypot(b.velocity.x, b.velocity.z);
+      b.rig.setAnimState(dt, horizSpeed, 0, targetPos !== null, b.staggerTimer / 0.22);
+
+      // Bot Combat
+      if (targetPos && b.staggerTimer <= 0) {
+        this.updateBotCombat(b, dt, targetPos, targetBot, playerTeam);
+      }
+    }
+  }
+
+  private updateBotCombat(
+    b: BRBot,
+    dt: number,
+    targetPos: THREE.Vector3,
+    targetBot: BRBot | null,
+    playerTeam: TeamColor
+  ): void {
+    const dist = b.position.distanceTo(targetPos);
+    if (dist > 34) return;
+
+    const canSee = hasTacticalLineOfSight(
+      this.losRaycaster,
+      b.position,
+      targetPos,
+      this.arenaShootables,
+      this.callbacks.isSmokeBlocked
+    );
+
+    if (b.burstRemaining > 0) {
+      b.shotIntervalTimer -= dt;
+      if (b.shotIntervalTimer <= 0) {
+        b.burstRemaining--;
+        b.shotIntervalTimer = 0.13;
+
+        if (canSee) {
+          b.rig.muzzlePoint.updateWorldMatrix(true, false);
+          const muzzle = b.rig.muzzlePoint.getWorldPosition(new THREE.Vector3());
+          const aimCenter = new THREE.Vector3(targetPos.x, targetPos.y + 1.25, targetPos.z);
+          const dir = new THREE.Vector3().subVectors(aimCenter, muzzle).normalize();
+          dir.x += (Math.random() - 0.5) * 0.085;
+          dir.y += (Math.random() - 0.5) * 0.06;
+          dir.z += (Math.random() - 0.5) * 0.085;
+          dir.normalize();
+
+          const hit = Math.random() < (targetBot ? 0.55 : 0.45);
+          const endPt = hit ? aimCenter : muzzle.clone().addScaledVector(dir, dist);
+          const dmg = 6;
+
+          if (targetBot && hit) {
+            this.applyDamage(targetBot.id, dmg * 2.2, Math.random() < 0.16, b.name, b.team);
+          }
+
+          this.callbacks.onBotShoot(
+            muzzle,
+            endPt,
+            b.position,
+            b.name,
+            b.team,
+            !targetBot && hit && b.team !== playerTeam,
+            dmg
+          );
+        }
+      }
+      return;
+    }
+
+    b.burstCooldown -= dt;
+    if (b.burstCooldown <= 0) {
+      if (canSee) {
+        b.burstRemaining = 3;
+        b.shotIntervalTimer = 0.05;
+        b.burstCooldown = 1.45 + Math.random() * 0.9;
+      } else {
+        b.burstCooldown = 0.4;
+      }
+    }
+  }
+
+  private syncZoneMeshes(): void {
+    this.zoneMesh.position.set(this.zoneCenterX, 13, this.zoneCenterZ);
+    this.zoneMesh.scale.set(this.zoneRadius, 1, this.zoneRadius);
+    this.zoneRingMesh.position.set(this.zoneCenterX, 0.06, this.zoneCenterZ);
+    this.zoneRingMesh.scale.set(this.zoneRadius, this.zoneRadius, 1);
+  }
+
+  private computeAvoidance(pos: THREE.Vector3, forward: THREE.Vector3): THREE.Vector3 {
+    const steer = new THREE.Vector3();
+    if (forward.lengthSq() < 0.001) return steer;
+    const px = pos.x + forward.x * 2.0;
+    const pz = pos.z + forward.z * 2.0;
+
+    for (const box of this.collision.boxes) {
+      if (box.maxY <= pos.y + 0.45 || box.minY >= pos.y + 1.75) continue;
+      if (px > box.minX - 0.5 && px < box.maxX + 0.5 && pz > box.minZ - 0.5 && pz < box.maxZ + 0.5) {
+        const cx = (box.minX + box.maxX) * 0.5;
+        const cz = (box.minZ + box.maxZ) * 0.5;
+        const dx = pos.x - cx;
+        const dz = pos.z - cz;
+        const len = Math.hypot(dx, dz) || 1;
+        steer.x += dx / len;
+        steer.z += dz / len;
+      }
+    }
+    return steer;
+  }
+
+  private resolveAxis(b: BRBot, axis: 'x' | 'z', delta: number): void {
+    const r = b.radius;
+    const stepCutoff = b.position.y + 0.4;
+    const headY = b.position.y + 1.75;
+
+    for (const box of this.collision.boxes) {
+      if (box.maxY <= stepCutoff || box.minY >= headY) continue;
+      if (axis === 'x') {
+        if (b.position.z + r <= box.minZ || b.position.z - r >= box.maxZ) continue;
+        if (b.position.x + r > box.minX && b.position.x - r < box.maxX) {
+          b.position.x =
+            delta > 0 || (delta === 0 && b.position.x < (box.minX + box.maxX) * 0.5)
+              ? box.minX - r - 0.002
+              : box.maxX + r + 0.002;
+          b.velocity.x = 0;
+        }
+      } else {
+        if (b.position.x + r <= box.minX || b.position.x - r >= box.maxX) continue;
+        if (b.position.z + r > box.minZ && b.position.z - r < box.maxZ) {
+          b.position.z =
+            delta > 0 || (delta === 0 && b.position.z < (box.minZ + box.maxZ) * 0.5)
+              ? box.minZ - r - 0.002
+              : box.maxZ + r + 0.002;
+          b.velocity.z = 0;
+        }
+      }
+    }
+  }
+
+  private sampleGroundY(x: number, z: number, maxStepY: number): number {
+    let highest = 0;
+    for (const box of this.collision.boxes) {
+      if (x > box.minX && x < box.maxX && z > box.minZ && z < box.maxZ) {
+        if (box.maxY <= maxStepY && box.maxY > highest) highest = box.maxY;
+      }
+    }
+    for (const ramp of this.collision.ramps) {
+      const ry = sampleRampHeight(ramp, x, z, 0.05);
+      if (ry !== null && ry <= maxStepY && ry > highest) highest = ry;
+    }
+    return highest;
+  }
+}
+
+function lerpAngle(a: number, b: number, t: number): number {
+  let diff = ((b - a + Math.PI) % (Math.PI * 2)) - Math.PI;
+  if (diff < -Math.PI) diff += Math.PI * 2;
+  return a + diff * t;
+}

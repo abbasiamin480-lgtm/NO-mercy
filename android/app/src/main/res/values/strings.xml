@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">NO MERCY</string>
+    <string name="title_activity_main">NO MERCY</string>
+    <string name="package_name">com.nomercy.fps</string>
+    <string name="custom_url_scheme">com.nomercy.fps</string>
+</resources>
