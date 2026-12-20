@@ -346,7 +346,12 @@ export class Game {
     this.player = new PlayerController(this.camera, this.currentArena.collision, this.spawnPoint, {
       onJump: () => this.audio.playJump(),
       onLand: (impact) => this.audio.playLand(impact),
-      onFootstep: (sprinting, crouching) => this.audio.playFootstep(sprinting, crouching),
+      onFootstep: (sprinting, crouching) =>
+        this.audio.playFootstep(
+          sprinting,
+          crouching,
+          this.loadedSceneKey === 'br_desert' ? 'dirt' : 'concrete'
+        ),
     });
 
     this.weapon = new WeaponModel(this.camera);
@@ -629,9 +634,10 @@ export class Game {
           hitAllyId,
           damage
         ) => {
-          this.audio.playEnemyShoot();
+          const dist = shooterPos.distanceTo(this.player.position);
+          this.audio.playEnemyShoot(Math.max(0.16, 1 - dist / 46));
           this.combatEffects.spawnEnemyTracer(muzzlePos, targetPos);
-          if (shooterPos.distanceTo(this.player.position) < 38) {
+          if (dist < 38) {
             this.minimap.addEnemyFirePing(shooterPos.x, shooterPos.z);
           }
           this.lastEnemyDamageSource = { name: shooterName, weapon: 'CARBINE' };
@@ -685,8 +691,9 @@ export class Game {
           hitPlayer,
           damage
         ) => {
-          if (shooterPos.distanceTo(this.player.position) < 42) {
-            this.audio.playEnemyShoot();
+          const dist = shooterPos.distanceTo(this.player.position);
+          if (dist < 42) {
+            this.audio.playEnemyShoot(Math.max(0.14, 1 - dist / 42));
             this.minimap.addEnemyFirePing(shooterPos.x, shooterPos.z);
           }
           this.combatEffects.spawnEnemyTracer(muzzlePos, targetPos);
@@ -1904,7 +1911,7 @@ export class Game {
     if (state.mag >= state.maxMag || state.reserve <= 0) return;
     if (this.weapon.startReload()) {
       this.touchAdsActive = false;
-      this.audio.playReload();
+      this.audio.playReload(active === 'pistol');
     }
   }
 

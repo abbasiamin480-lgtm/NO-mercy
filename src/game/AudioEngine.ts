@@ -1,3 +1,5 @@
+import { SfxManager } from './SfxManager';
+
 export class AudioEngine {
   private ctx: AudioContext | null = null;
   private noiseBuffer: AudioBuffer | null = null;
@@ -5,6 +7,7 @@ export class AudioEngine {
   private masterFilter: BiquadFilterNode | null = null;
   private ambientGain: GainNode | null = null;
   private nvgHumGain: GainNode | null = null;
+  private readonly sfx = new SfxManager();
   private masterVolume = 0.75;
   private backgroundMuted = false;
   private ambientStarted = false;
@@ -55,6 +58,7 @@ export class AudioEngine {
     const audio = this.ready();
     if (!audio) return;
     const { ctx, out } = audio;
+    if (this.sfx.play(ctx, out, 'ui_click', 0.9)) return;
     const now = ctx.currentTime;
     this.scheduleClick(ctx, out, now, 980, 520, 0.11, 0.032);
   }
@@ -77,6 +81,7 @@ export class AudioEngine {
       this.masterGain.connect(this.ctx.destination);
       this.noiseBuffer = this.createNoiseBuffer(this.ctx);
     }
+    this.sfx.preload(this.ctx);
     if (this.ctx.state === 'suspended' && !this.backgroundMuted) {
       void this.ctx.resume();
     }
@@ -182,11 +187,15 @@ export class AudioEngine {
     humLow.start();
   }
 
-  /** Punchy 5.56 M4 shot with urban courtyard concrete echo tail */
+  /** Punchy 5.56 M4 shot with real CC0 gunshot + shell casing clink */
   public playShoot(): void {
     const audio = this.ready();
     if (!audio) return;
     const { ctx, out, noise } = audio;
+    if (this.sfx.play(ctx, out, 'rifle', 1.0)) {
+      this.sfx.play(ctx, out, 'shell', 0.85, 0.22);
+      return;
+    }
     const now = ctx.currentTime;
     const pitchJitter = 0.95 + Math.random() * 0.1;
 
@@ -222,11 +231,16 @@ export class AudioEngine {
     this.scheduleEchoTail(ctx, out, noise, now + 0.22, 520, 0.12, 0.34);
   }
 
-  /** High-caliber suppressed/tactical .338 Sniper crack + bolt cycle */
+  /** High-caliber .338 Sniper shot + delayed bolt cycle + shell clink */
   public playSniper(): void {
     const audio = this.ready();
     if (!audio) return;
     const { ctx, out, noise } = audio;
+    if (this.sfx.play(ctx, out, 'sniper', 1.0)) {
+      this.sfx.play(ctx, out, 'bolt', 0.9, 0.36);
+      this.sfx.play(ctx, out, 'shell', 0.8, 0.72);
+      return;
+    }
     const now = ctx.currentTime;
 
     this.scheduleClick(ctx, out, now, 165, 32, 0.85, 0.18);
@@ -239,11 +253,15 @@ export class AudioEngine {
     this.scheduleClick(ctx, out, now + 0.56, 1100, 480, 0.18, 0.045);
   }
 
-  /** Snappy 9mm tactical sidearm crack */
+  /** Snappy 9mm tactical sidearm shot + shell clink */
   public playPistol(): void {
     const audio = this.ready();
     if (!audio) return;
     const { ctx, out, noise } = audio;
+    if (this.sfx.play(ctx, out, 'pistol', 1.0)) {
+      this.sfx.play(ctx, out, 'shell', 0.75, 0.18);
+      return;
+    }
     const now = ctx.currentTime;
     const j = 0.96 + Math.random() * 0.08;
 
@@ -282,15 +300,17 @@ export class AudioEngine {
     const audio = this.ready();
     if (!audio) return;
     const { ctx, out } = audio;
+    if (this.sfx.play(ctx, out, 'empty_click', 0.95)) return;
     const now = ctx.currentTime;
     this.scheduleClick(ctx, out, now, 1100, 360, 0.24, 0.028);
   }
 
-  /** Metallic M4 reload sequence synced to 1.45s animation */
-  public playReload(): void {
+  /** Metallic reload sequence synced to weapon class */
+  public playReload(isPistol = false): void {
     const audio = this.ready();
     if (!audio) return;
     const { ctx, out, noise } = audio;
+    if (this.sfx.play(ctx, out, isPistol ? 'reload_pistol' : 'reload_rifle', 0.95)) return;
     const now = ctx.currentTime;
 
     // Mag release & slide out
@@ -306,11 +326,29 @@ export class AudioEngine {
     this.scheduleClick(ctx, out, now + 1.17, 1650, 520, 0.26, 0.045);
   }
 
-  /** Gritty concrete/gravel footstep */
-  public playFootstep(sprinting: boolean, crouching: boolean): void {
+  /** Gritty concrete/dirt footstep */
+  public playFootstep(
+    sprinting: boolean,
+    crouching: boolean,
+    surface: 'concrete' | 'dirt' = 'concrete'
+  ): void {
     const audio = this.ready();
     if (!audio) return;
     const { ctx, out, noise } = audio;
+    const volScale = crouching ? 0.52 : sprinting ? 1.15 : 0.85;
+    const pitchScale = sprinting ? 1.08 : crouching ? 0.92 : 1.0;
+    if (
+      this.sfx.play(
+        ctx,
+        out,
+        surface === 'dirt' ? 'step_dirt' : 'step_concrete',
+        volScale,
+        0,
+        pitchScale
+      )
+    ) {
+      return;
+    }
     const now = ctx.currentTime;
 
     const vol = crouching ? 0.09 : sprinting ? 0.24 : 0.16;
@@ -354,8 +392,9 @@ export class AudioEngine {
     const audio = this.ready();
     if (!audio) return;
     const { ctx, out, noise } = audio;
-    const now = ctx.currentTime;
     const vol = Math.min(1, Math.max(0.2, intensity));
+    if (this.sfx.play(ctx, out, 'jump_land', vol)) return;
+    const now = ctx.currentTime;
 
     this.scheduleClick(ctx, out, now, 120, 38, 0.34 * vol, 0.09);
     this.scheduleFilteredNoise(ctx, out, noise, now, 500, 0.22 * vol, 0.09);
@@ -366,6 +405,11 @@ export class AudioEngine {
     const audio = this.ready();
     if (!audio) return;
     const { ctx, out, noise } = audio;
+    if (this.sfx.play(ctx, out, 'shotgun', 1.0)) {
+      this.sfx.play(ctx, out, 'pump', 0.95, 0.32);
+      this.sfx.play(ctx, out, 'shell', 0.85, 0.54);
+      return;
+    }
     const now = ctx.currentTime;
 
     // Deep chest boom
@@ -409,6 +453,7 @@ export class AudioEngine {
     const audio = this.ready();
     if (!audio) return;
     const { ctx, out, noise } = audio;
+    if (this.sfx.play(ctx, out, 'weapon_switch', 0.9)) return;
     const now = ctx.currentTime;
     this.scheduleClick(ctx, out, now, 840, 320, 0.18, 0.04);
     this.scheduleFilteredNoise(ctx, out, noise, now + 0.02, 1800, 0.1, 0.06);
@@ -419,6 +464,7 @@ export class AudioEngine {
     const audio = this.ready();
     if (!audio) return;
     const { ctx, out } = audio;
+    if (this.sfx.play(ctx, out, isHeadshot ? 'headshot' : 'hitmarker', 1.0)) return;
     const now = ctx.currentTime;
 
     // Tight percussive tick
@@ -444,10 +490,12 @@ export class AudioEngine {
     }
   }
 
-  public playEnemyShoot(): void {
+  public playEnemyShoot(distanceAttenuation = 1): void {
     const audio = this.ready();
     if (!audio) return;
     const { ctx, out, noise } = audio;
+    const atten = Math.max(0.14, Math.min(1.0, distanceAttenuation));
+    if (this.sfx.play(ctx, out, 'suppressed', atten, 0, 1.0, 'enemy_shoot')) return;
     const now = ctx.currentTime;
     const j = 0.92 + Math.random() * 0.16;
 
@@ -468,6 +516,7 @@ export class AudioEngine {
     const audio = this.ready();
     if (!audio) return;
     const { ctx, out, noise } = audio;
+    if (this.sfx.play(ctx, out, 'player_hit', 0.95)) return;
     const now = ctx.currentTime;
 
     this.scheduleClick(ctx, out, now, 110, 34, 0.55, 0.14);
@@ -592,6 +641,7 @@ export class AudioEngine {
     const audio = this.ready();
     if (!audio) return;
     const { ctx, out } = audio;
+    if (this.sfx.play(ctx, out, 'grenade_bounce', 0.9)) return;
     const now = ctx.currentTime;
     this.scheduleClick(ctx, out, now, 1450 + Math.random() * 220, 480, 0.16, 0.035);
   }
@@ -600,8 +650,9 @@ export class AudioEngine {
     const audio = this.ready();
     if (!audio) return;
     const { ctx, out, noise } = audio;
-    const now = ctx.currentTime;
     const vol = Math.max(0.18, Math.min(1.0, distanceAttenuation));
+    if (this.sfx.play(ctx, out, 'explosion', vol)) return;
+    const now = ctx.currentTime;
 
     // Massive sub-bass shockwave
     const sub = ctx.createOscillator();
@@ -634,6 +685,7 @@ export class AudioEngine {
     const audio = this.ready();
     if (!audio) return;
     const { ctx, out, noise } = audio;
+    if (this.sfx.play(ctx, out, 'smoke_hiss', 1.0)) return;
     const now = ctx.currentTime;
     this.scheduleClick(ctx, out, now, 880, 320, 0.22, 0.05);
     this.scheduleFilteredNoise(ctx, out, noise, now + 0.03, 2100, 0.34, 0.75);
@@ -643,6 +695,7 @@ export class AudioEngine {
     const audio = this.ready();
     if (!audio) return;
     const { ctx, out, noise } = audio;
+    if (this.sfx.play(ctx, out, 'flare_sizzle', 0.95)) return;
     const now = ctx.currentTime;
     this.scheduleClick(ctx, out, now, 620, 260, 0.2, 0.05);
     this.scheduleFilteredNoise(ctx, out, noise, now + 0.02, 1650, 0.24, 0.55);
@@ -689,6 +742,7 @@ export class AudioEngine {
     const audio = this.ready();
     if (!audio) return;
     const { ctx, out } = audio;
+    if (this.sfx.play(ctx, out, 'armor_plate', 1.0)) return;
     const now = ctx.currentTime;
     this.scheduleClick(ctx, out, now, 520, 240, 0.26, 0.05);
     this.scheduleClick(ctx, out, now + 0.07, 940, 640, 0.22, 0.06);
