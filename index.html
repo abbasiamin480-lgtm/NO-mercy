@@ -8,11 +8,54 @@
     />
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
-    <meta name="theme-color" content="#0c0d10" />
+    <meta name="theme-color" content="#0a0a0c" />
     <title>NO MERCY // MISSION FIRST. MERCY NEVER.</title>
   </head>
   <body>
     <div id="game-root"></div>
+
+    <!-- Cinematic Intro Splash Screen -->
+    <div id="splash-screen" class="splash-screen" aria-label="NO MERCY Splash">
+      <div class="splash-bg"></div>
+      <div class="splash-vignette"></div>
+      <div class="splash-scanlines"></div>
+      <div class="splash-center">
+        <div class="splash-eyebrow">TACTICAL COMBAT // INITIALIZING</div>
+        <div class="nm-logo nm-logo-splash" aria-label="NO MERCY">
+          <svg class="nm-logo-svg" viewBox="0 0 760 170" role="img" aria-label="NO MERCY">
+            <defs>
+              <linearGradient id="nm-metal-splash" x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0%" stop-color="#f8fafc" />
+                <stop offset="42%" stop-color="#cbd5e1" />
+                <stop offset="52%" stop-color="#64748b" />
+                <stop offset="78%" stop-color="#94a3b8" />
+                <stop offset="100%" stop-color="#334155" />
+              </linearGradient>
+              <linearGradient id="nm-crimson-splash" x1="0" y1="0" x2="1" y2="0">
+                <stop offset="0%" stop-color="rgba(220,38,38,0)" />
+                <stop offset="50%" stop-color="#ff2a38" />
+                <stop offset="100%" stop-color="rgba(220,38,38,0)" />
+              </linearGradient>
+            </defs>
+            <circle cx="380" cy="85" r="70" fill="none" stroke="rgba(220,38,38,0.34)" stroke-width="1.5" stroke-dasharray="18 10" />
+            <line x1="380" y1="4" x2="380" y2="30" stroke="#ff2a38" stroke-width="3" />
+            <line x1="380" y1="140" x2="380" y2="166" stroke="#ff2a38" stroke-width="3" />
+            <line x1="32" y1="85" x2="728" y2="85" stroke="url(#nm-crimson-splash)" stroke-width="1.5" opacity="0.7" />
+            <text
+              x="380"
+              y="108"
+              text-anchor="middle"
+              class="nm-svg-text"
+              fill="url(#nm-metal-splash)"
+            >NO MERCY</text>
+          </svg>
+        </div>
+        <div class="splash-tagline">MISSION FIRST. MERCY NEVER.</div>
+        <div class="splash-loader">
+          <div class="splash-loader-fill"></div>
+        </div>
+      </div>
+    </div>
 
     <!-- Tactical Gameplay HUD -->
     <div id="hud" class="hud hidden">
@@ -56,6 +99,22 @@
         <div id="minimap-label" class="minimap-label">SECTOR D2</div>
         <div id="fps-counter" class="fps-counter hidden">60 FPS</div>
       </div>
+
+      <!-- Top-Right Quick Music Mute Button (Accessible mid-game without opening menus) -->
+      <button
+        id="hud-music-mute-btn"
+        class="hud-music-btn"
+        type="button"
+        aria-label="Toggle Background Music"
+        title="Mute / Unmute Music (M)"
+      >
+        <svg id="hud-mute-icon-on" viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M11 5 6 9H2v6h4l5 4V5Zm4.5 3.5a5 5 0 0 1 0 7m2.8-9.8a9 9 0 0 1 0 12.6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
+        </svg>
+        <svg id="hud-mute-icon-off" class="hidden" viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M11 5 6 9H2v6h4l5 4V5Zm10 4-6 6m0-6 6 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
+        </svg>
+      </button>
 
       <!-- Top-Right Compact Kill Feed -->
       <div id="kill-feed" class="kill-feed"></div>
@@ -194,7 +253,7 @@
           <div id="touch-sprint-tag" class="touch-sprint-tag hidden">SPRINT</div>
         </div>
 
-        <!-- Top Touch Utility Bar (Pause + Quick NVG / Gear on right) -->
+        <!-- Top Touch Utility Bar (Pause on right) -->
         <button id="tb-pause" class="tb-btn tb-pause" type="button" aria-label="Pause">
           <svg viewBox="0 0 24 24" aria-hidden="true">
             <rect x="6" y="5" width="4" height="14" rx="1" />
@@ -256,7 +315,7 @@
       </div>
     </div>
 
-    <!-- Gentle Landscape Orientation Prompt on Mobile Portrait -->
+    <!-- Gentle Landscape Orientation Prompt on Mobile Portrait (during active match) -->
     <div id="portrait-warning" class="portrait-warning">
       <div class="portrait-card">
         <div class="menu-eyebrow">TACTICAL DISPLAY</div>
@@ -265,27 +324,28 @@
       </div>
     </div>
 
-    <!-- Cinematic Main Menu Overlay (over live orbiting camera) -->
-    <div id="menu-overlay" class="menu-overlay">
-      <div id="menu-kenburns-bg" class="menu-kenburns hidden"></div>
+    <!-- Clean, Spacious Cinematic Main Menu (home.png + dark vignette + crimson embers) -->
+    <div id="menu-overlay" class="menu-overlay home-screen">
+      <div id="menu-kenburns-bg" class="menu-kenburns"></div>
+      <div class="home-backdrop-shade"></div>
       <div class="menu-flare-pulse"></div>
       <canvas id="menu-embers-canvas" class="menu-embers-canvas"></canvas>
       <div class="menu-vignette"></div>
       <div class="menu-scanlines"></div>
 
-      <!-- Top Bar: Tap-to-Enter Audio Unlock + Quick Music Mute -->
+      <!-- Top Corner Bar: Audio Status + Quick Music Mute -->
       <div class="menu-topbar">
         <button id="menu-audio-unlock" class="menu-audio-pill" type="button">
           <span class="audio-dot"></span>
-          <span id="menu-audio-pill-text">TAP TO ENTER // AUDIO ON</span>
+          <span id="menu-audio-pill-text">TAP TO ENABLE AUDIO</span>
         </button>
 
         <button
           id="menu-music-mute-btn"
           class="menu-mute-btn"
           type="button"
-          aria-label="Toggle Menu Music Mute"
-          title="Mute / Unmute Menu Music"
+          aria-label="Toggle Music Mute"
+          title="Mute / Unmute Music"
         >
           <svg id="menu-mute-icon-on" viewBox="0 0 24 24" aria-hidden="true">
             <path d="M11 5 6 9H2v6h4l5 4V5Zm4.5 3.5a5 5 0 0 1 0 7m2.8-9.8a9 9 0 0 1 0 12.6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
@@ -297,208 +357,329 @@
         </button>
       </div>
 
-      <div class="menu-content menu-setup-content">
-        <div class="menu-eyebrow">OFFLINE BOTS // LOCAL LAN READY</div>
-        <h1 class="menu-title">NO MERCY</h1>
-        <div class="menu-tagline-inline">MISSION FIRST. MERCY NEVER.</div>
-        <div class="menu-divider"></div>
+      <!-- Spacious Centered Hero: Tactical Logo + Tagline + Primary PLAY CTA -->
+      <main class="home-hero">
+        <div class="menu-eyebrow home-eyebrow">OFFLINE BOTS // LOCAL LAN READY</div>
 
-        <!-- Top-Level Mode Tabs: MULTIPLAYER vs BATTLE ROYALE (MINI-BR) -->
-        <div class="top-tabs">
-          <button id="tab-mp-btn" class="top-tab active" type="button">MULTIPLAYER</button>
-          <button id="tab-br-btn" class="top-tab" type="button">BATTLE ROYALE (MINI-BR)</button>
+        <h1 class="nm-logo nm-logo-hero" aria-label="NO MERCY">
+          <svg class="nm-logo-svg" viewBox="0 0 760 176" role="img" aria-label="NO MERCY">
+            <defs>
+              <linearGradient id="nm-metal-hero" x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0%" stop-color="#ffffff" />
+                <stop offset="28%" stop-color="#d4dae2" />
+                <stop offset="48%" stop-color="#7c8490" />
+                <stop offset="53%" stop-color="#eef2f6" />
+                <stop offset="76%" stop-color="#969ea9" />
+                <stop offset="100%" stop-color="#3a3f47" />
+              </linearGradient>
+              <linearGradient id="nm-shimmer" x1="-1" y1="0" x2="0" y2="0">
+                <stop offset="0%" stop-color="rgba(255,255,255,0)" />
+                <stop offset="45%" stop-color="rgba(255,255,255,0)" />
+                <stop offset="50%" stop-color="rgba(255,255,255,0.68)" />
+                <stop offset="55%" stop-color="rgba(255,60,72,0.35)" />
+                <stop offset="60%" stop-color="rgba(255,255,255,0)" />
+                <stop offset="100%" stop-color="rgba(255,255,255,0)" />
+                <animateTransform
+                  attributeName="gradientTransform"
+                  type="translate"
+                  from="-1.2 0"
+                  to="2.2 0"
+                  dur="4.6s"
+                  repeatCount="indefinite"
+                />
+              </linearGradient>
+              <linearGradient id="nm-slash-grad" x1="0" y1="0" x2="1" y2="0">
+                <stop offset="0%" stop-color="rgba(220,38,38,0)" />
+                <stop offset="22%" stop-color="#dc2626" />
+                <stop offset="50%" stop-color="#ff3b47" />
+                <stop offset="78%" stop-color="#dc2626" />
+                <stop offset="100%" stop-color="rgba(220,38,38,0)" />
+              </linearGradient>
+              <filter id="nm-distress" x="-6%" y="-10%" width="112%" height="120%">
+                <feTurbulence type="fractalNoise" baseFrequency="0.065 0.19" numOctaves="2" seed="7" result="noise" />
+                <feDisplacementMap in="SourceGraphic" in2="noise" scale="2.2" xChannelSelector="R" yChannelSelector="G" result="etched" />
+                <feDropShadow dx="0" dy="4" stdDeviation="5" flood-color="#000000" flood-opacity="0.92" />
+                <feDropShadow dx="0" dy="0" stdDeviation="7" flood-color="#dc2626" flood-opacity="0.45" />
+              </filter>
+            </defs>
+
+            <!-- Subtle tactical crosshair backdrop ring -->
+            <g opacity="0.65">
+              <circle cx="380" cy="88" r="76" fill="none" stroke="rgba(220,38,38,0.32)" stroke-width="1.4" />
+              <circle cx="380" cy="88" r="64" fill="none" stroke="rgba(255,255,255,0.1)" stroke-width="1" stroke-dasharray="14 8" />
+              <line x1="380" y1="4" x2="380" y2="30" stroke="#ff2a38" stroke-width="3" />
+              <line x1="380" y1="146" x2="380" y2="172" stroke="#ff2a38" stroke-width="3" />
+            </g>
+
+            <!-- Thin crimson tactical wing slashes -->
+            <polygon points="34,88 118,84 118,92" fill="url(#nm-slash-grad)" opacity="0.9" />
+            <polygon points="726,88 642,84 642,92" fill="url(#nm-slash-grad)" opacity="0.9" />
+
+            <!-- Distressed metallic base text + crimson inner edge -->
+            <g filter="url(#nm-distress)">
+              <text
+                x="380"
+                y="112"
+                text-anchor="middle"
+                class="nm-svg-text"
+                fill="url(#nm-metal-hero)"
+                stroke="rgba(255,42,56,0.42)"
+                stroke-width="1.1"
+              >NO MERCY</text>
+              <!-- Animated light-sweep shimmer pass -->
+              <text
+                x="380"
+                y="112"
+                text-anchor="middle"
+                class="nm-svg-text"
+                fill="url(#nm-shimmer)"
+              >NO MERCY</text>
+            </g>
+
+            <!-- Diagonal tactical crimson slash accent across center -->
+            <line x1="306" y1="142" x2="454" y2="142" stroke="url(#nm-slash-grad)" stroke-width="2.5" />
+          </svg>
         </div>
 
-        <!-- Pre-match Config Panel -->
-        <div class="setup-panel">
-          <!-- Multiplayer: Offline Bots vs Local Wi-Fi LAN Party -->
-          <div id="mp-session-row" class="setup-row">
-            <span class="setup-label">SESSION</span>
-            <div class="setup-pills">
-              <button id="mp-bots-btn" class="setup-pill active" type="button">OFFLINE BOTS</button>
-              <button id="mp-lan-btn" class="setup-pill" type="button">LAN PARTY (WI-FI)</button>
-            </div>
+        <div class="menu-tagline-inline">MISSION FIRST. MERCY NEVER.</div>
+
+        <div class="home-cta-wrap">
+          <button id="home-play-open-btn" class="btn-play btn-play-hero" type="button">
+            <span class="btn-play-chevron" aria-hidden="true">&#187;</span>
+            <span>PLAY</span>
+            <span class="btn-play-chevron" aria-hidden="true">&#171;</span>
+          </button>
+        </div>
+      </main>
+
+      <!-- Slim Bottom Utility Bar -->
+      <footer class="home-bottom-bar">
+        <div class="home-bottom-actions">
+          <button id="settings-btn" class="btn-compact" type="button">
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M12 15.5a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7Zm7.4-2.5a7.5 7.5 0 0 0 .1-2l2-1.5-2-3.4-2.4.8a7.4 7.4 0 0 0-1.7-1l-.4-2.5H9l-.4 2.5a7.4 7.4 0 0 0-1.7 1l-2.4-.8-2 3.4 2 1.5a7.5 7.5 0 0 0 .1 2l-2 1.5 2 3.4 2.4-.8a7.4 7.4 0 0 0 1.7 1L9 21h6l.4-2.5a7.4 7.4 0 0 0 1.7-1l2.4.8 2-3.4-2.1-1.5Z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" />
+            </svg>
+            <span>SETTINGS</span>
+          </button>
+          <button id="credits-btn" class="btn-compact" type="button">
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="1.8" />
+              <path d="M12 11v5m0-8h.01" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" />
+            </svg>
+            <span>CREDITS</span>
+          </button>
+        </div>
+
+        <div class="home-bottom-meta">
+          <span class="home-motto-desktop">MISSION FIRST. MERCY NEVER.</span>
+          <span class="home-version">v1.0.0</span>
+        </div>
+      </footer>
+    </div>
+
+    <!-- Deploy / Match Setup & Pre-Match Waiting Modal (over home.png + crimson embers) -->
+    <div id="play-modal" class="modal-backdrop play-modal-backdrop hidden" role="dialog" aria-modal="true">
+      <div class="modal-card play-modal-card">
+        <div class="modal-header">
+          <div>
+            <div class="play-modal-eyebrow">OPERATION BRIEFING</div>
+            <h2>SELECT DEPLOYMENT</h2>
+          </div>
+          <button id="play-modal-close-btn" class="modal-close" type="button" aria-label="Close">&times;</button>
+        </div>
+
+        <div class="modal-body play-modal-scroll">
+          <!-- Top-Level Mode Tabs: MULTIPLAYER / BATTLE ROYALE / LAN PARTY -->
+          <div class="top-tabs three-tabs">
+            <button id="tab-mp-btn" class="top-tab active" type="button">MULTIPLAYER</button>
+            <button id="tab-br-btn" class="top-tab" type="button">BATTLE ROYALE</button>
+            <button id="tab-lan-btn" class="top-tab" type="button">LAN PARTY</button>
           </div>
 
-          <!-- Multiplayer Sub-Modes -->
-          <div id="mp-mode-row" class="setup-row">
-            <span class="setup-label">MODE</span>
-            <div class="setup-pills three-col">
-              <button id="mode-teambattle-btn" class="setup-pill active" type="button">TEAM BATTLE</button>
-              <button id="mode-sd-btn" class="setup-pill" type="button">SEARCH &amp; DESTROY</button>
-              <button id="mode-survival-btn" class="setup-pill" type="button">SURVIVAL</button>
-            </div>
-          </div>
-
-          <div id="mp-map-row" class="setup-row">
-            <span class="setup-label">MAP</span>
-            <div class="setup-pills">
-              <button id="map-ruined-btn" class="setup-pill" type="button">RUINED CITY</button>
-              <button id="map-d2-btn" class="setup-pill active" type="button">SECTOR D2</button>
-            </div>
-          </div>
-
-          <div id="mp-weather-row" class="setup-row">
-            <span class="setup-label">WEATHER</span>
-            <div class="setup-pills">
-              <button id="weather-day-btn" class="setup-pill" type="button">DUST DAY</button>
-              <button id="weather-night-btn" class="setup-pill active" type="button">NIGHT SANDSTORM</button>
-            </div>
-          </div>
-
-          <div id="squad-sub-row" class="setup-row hidden">
-            <span class="setup-label">SQUAD</span>
-            <div class="setup-pills">
-              <button id="surv-squad-btn" class="setup-pill active" type="button">SQUAD</button>
-              <button id="surv-solo-btn" class="setup-pill" type="button">SOLO</button>
-            </div>
-          </div>
-
-          <div id="mp-team-row" class="setup-row">
-            <span class="setup-label">TEAM</span>
-            <div class="setup-pills">
-              <button id="team-red-btn" class="setup-pill team-red" type="button">RED</button>
-              <button id="team-green-btn" class="setup-pill team-green active" type="button">GREEN</button>
-            </div>
-          </div>
-
-          <!-- LAN PARTY PANEL (Offline Local Wi-Fi / Hotspot) -->
-          <div id="lan-panel" class="lan-panel hidden">
-            <div id="lan-connect-view" class="lan-connect-view">
-              <div class="setup-row">
-                <label class="setup-label" for="lan-name-input">CALLSIGN</label>
-                <input
-                  id="lan-name-input"
-                  class="lan-input"
-                  type="text"
-                  maxlength="14"
-                  value="OPERATOR"
-                  placeholder="YOUR NAME"
-                  autocomplete="off"
-                />
+          <div class="setup-panel play-setup-panel">
+            <!-- Multiplayer Sub-Modes -->
+            <div id="mp-mode-row" class="setup-row">
+              <span class="setup-label">MODE</span>
+              <div class="setup-pills three-col">
+                <button id="mode-teambattle-btn" class="setup-pill active" type="button">TEAM BATTLE</button>
+                <button id="mode-sd-btn" class="setup-pill" type="button">SEARCH &amp; DESTROY</button>
+                <button id="mode-survival-btn" class="setup-pill" type="button">SURVIVAL</button>
               </div>
+            </div>
 
-              <div class="lan-action-split">
-                <button id="lan-host-room-btn" class="btn-play lan-host-room-btn" type="button">
-                  HOST ROOM
-                  <span class="lan-btn-sub">ANDROID HOTSPOT / WI-FI</span>
+            <div id="mp-map-row" class="setup-row">
+              <span class="setup-label">MAP</span>
+              <div class="setup-pills">
+                <button id="map-ruined-btn" class="setup-pill" type="button">RUINED CITY</button>
+                <button id="map-d2-btn" class="setup-pill active" type="button">SECTOR D2</button>
+              </div>
+            </div>
+
+            <div id="mp-weather-row" class="setup-row">
+              <span class="setup-label">TIME / FX</span>
+              <div class="setup-pills">
+                <button id="weather-day-btn" class="setup-pill" type="button">DAY</button>
+                <button id="weather-night-btn" class="setup-pill active" type="button">NIGHT</button>
+              </div>
+            </div>
+
+            <div id="mp-difficulty-row" class="setup-row">
+              <span class="setup-label">DIFFICULTY</span>
+              <div class="setup-pills three-col">
+                <button id="diff-easy-btn" class="setup-pill" type="button">EASY</button>
+                <button id="diff-normal-btn" class="setup-pill active" type="button">NORMAL</button>
+                <button id="diff-hard-btn" class="setup-pill" type="button">HARD</button>
+              </div>
+            </div>
+
+            <div id="squad-sub-row" class="setup-row hidden">
+              <span class="setup-label">SQUAD</span>
+              <div class="setup-pills">
+                <button id="surv-squad-btn" class="setup-pill active" type="button">SQUAD</button>
+                <button id="surv-solo-btn" class="setup-pill" type="button">SOLO</button>
+              </div>
+            </div>
+
+            <div id="mp-team-row" class="setup-row">
+              <span class="setup-label">TEAM</span>
+              <div class="setup-pills">
+                <button id="team-red-btn" class="setup-pill team-red" type="button">RED</button>
+                <button id="team-green-btn" class="setup-pill team-green active" type="button">GREEN</button>
+              </div>
+            </div>
+
+            <!-- LAN PARTY PANEL (Offline Local Wi-Fi / Hotspot) -->
+            <div id="lan-panel" class="lan-panel hidden">
+              <div id="lan-connect-view" class="lan-connect-view">
+                <div class="setup-row">
+                  <label class="setup-label" for="lan-name-input">CALLSIGN</label>
+                  <input
+                    id="lan-name-input"
+                    class="lan-input"
+                    type="text"
+                    maxlength="14"
+                    value="OPERATOR"
+                    placeholder="YOUR NAME"
+                    autocomplete="off"
+                  />
+                </div>
+
+                <div class="lan-action-split">
+                  <button id="lan-host-room-btn" class="btn-play lan-host-room-btn" type="button">
+                    HOST ROOM
+                    <span class="lan-btn-sub">ANDROID HOTSPOT / WI-FI</span>
+                  </button>
+                </div>
+
+                <div class="lan-or-divider"><span>OR JOIN A FRIEND</span></div>
+
+                <div class="setup-row">
+                  <label class="setup-label" for="lan-host-input">HOST IP:PORT</label>
+                  <input
+                    id="lan-host-input"
+                    class="lan-input"
+                    type="text"
+                    value="192.168.43.1:8080"
+                    placeholder="192.168.43.1:8080"
+                    autocomplete="off"
+                  />
+                </div>
+                <div id="lan-conn-msg" class="lan-conn-msg hidden"></div>
+                <button id="lan-connect-btn" class="btn-secondary lan-connect-btn" type="button">
+                  JOIN ROOM
                 </button>
               </div>
 
-              <div class="lan-or-divider"><span>OR JOIN A FRIEND</span></div>
+              <div id="lan-lobby-view" class="lan-lobby-view hidden">
+                <div id="lan-host-ip-banner" class="lan-host-ip-banner hidden">
+                  <div class="lan-ip-meta">
+                    <span class="lan-ip-tag">HOST ROOM ACTIVE · SHARE IP WITH FRIENDS</span>
+                    <strong id="lan-hosted-ip-text" class="lan-hosted-ip-text">192.168.43.1:8080</strong>
+                    <span id="lan-extra-ips-text" class="lan-extra-ips"></span>
+                  </div>
+                  <button id="lan-copy-ip-btn" class="lan-copy-btn" type="button">COPY</button>
+                </div>
 
-              <div class="setup-row">
-                <label class="setup-label" for="lan-host-input">HOST IP:PORT</label>
-                <input
-                  id="lan-host-input"
-                  class="lan-input"
-                  type="text"
-                  value="192.168.43.1:8080"
-                  placeholder="192.168.43.1:8080"
-                  autocomplete="off"
-                />
+                <div class="lan-lobby-top">
+                  <span id="lan-role-badge" class="lan-role-badge">HOST // CONNECTED</span>
+                  <span id="lan-balance-badge" class="lan-balance-badge">RED 0 · GREEN 1</span>
+                  <button id="lan-disconnect-btn" class="lan-disconnect-btn" type="button">LEAVE</button>
+                </div>
+
+                <div id="lan-player-list" class="lan-player-list"></div>
+
+                <div id="lan-host-controls" class="lan-host-controls">
+                  <div class="setup-row">
+                    <span class="setup-label">MODE</span>
+                    <div class="setup-pills">
+                      <button id="lan-mode-tb" class="setup-pill active" type="button">TEAM BATTLE</button>
+                      <button id="lan-mode-sd" class="setup-pill" type="button">SEARCH &amp; DESTROY</button>
+                    </div>
+                  </div>
+                  <div class="setup-row">
+                    <span class="setup-label">MAP</span>
+                    <div class="setup-pills">
+                      <button id="lan-map-ruined" class="setup-pill" type="button">RUINED CITY</button>
+                      <button id="lan-map-d2" class="setup-pill active" type="button">SECTOR D2</button>
+                    </div>
+                  </div>
+                  <div class="setup-row">
+                    <span class="setup-label">TIME / FX</span>
+                    <div class="setup-pills">
+                      <button id="lan-weather-day" class="setup-pill" type="button">DAY</button>
+                      <button id="lan-weather-night" class="setup-pill active" type="button">NIGHT</button>
+                    </div>
+                  </div>
+                  <div class="setting-row setting-toggle-row lan-bot-row">
+                    <label for="lan-fill-bots-toggle">FILL EMPTY SLOTS WITH BOTS</label>
+                    <input id="lan-fill-bots-toggle" class="tactical-toggle" type="checkbox" checked />
+                  </div>
+                </div>
+
+                <div id="lan-client-wait-msg" class="lan-client-wait hidden">
+                  WAITING FOR HOST TO START MATCH...
+                </div>
+
+                <button id="lan-start-btn" class="btn-play lan-start-btn" type="button">
+                  START LAN MATCH
+                </button>
               </div>
-              <div id="lan-conn-msg" class="lan-conn-msg hidden"></div>
-              <button id="lan-connect-btn" class="btn-secondary lan-connect-btn" type="button">
-                JOIN ROOM
-              </button>
             </div>
 
-            <div id="lan-lobby-view" class="lan-lobby-view hidden">
-              <div id="lan-host-ip-banner" class="lan-host-ip-banner hidden">
-                <div class="lan-ip-meta">
-                  <span class="lan-ip-tag">HOST ROOM ACTIVE · SHARE IP WITH FRIENDS</span>
-                  <strong id="lan-hosted-ip-text" class="lan-hosted-ip-text">192.168.43.1:8080</strong>
-                  <span id="lan-extra-ips-text" class="lan-extra-ips"></span>
-                </div>
-                <button id="lan-copy-ip-btn" class="lan-copy-btn" type="button">COPY</button>
+            <div id="mp-loadout-row" class="setup-row setup-loadout-row">
+              <span class="setup-label">LOADOUT</span>
+              <div class="setup-pills three-col">
+                <button id="menu-loadout-1" class="setup-pill active" type="button">[1] ASSAULT</button>
+                <button id="menu-loadout-2" class="setup-pill" type="button">[2] SNIPER</button>
+                <button id="menu-loadout-3" class="setup-pill" type="button">[3] CQB</button>
               </div>
+            </div>
 
-              <div class="lan-lobby-top">
-                <span id="lan-role-badge" class="lan-role-badge">HOST // CONNECTED</span>
-                <span id="lan-balance-badge" class="lan-balance-badge">RED 0 · GREEN 1</span>
-                <button id="lan-disconnect-btn" class="lan-disconnect-btn" type="button">LEAVE</button>
-              </div>
-
-              <div id="lan-player-list" class="lan-player-list"></div>
-
-              <div id="lan-host-controls" class="lan-host-controls">
-                <div class="setup-row">
-                  <span class="setup-label">MODE</span>
-                  <div class="setup-pills">
-                    <button id="lan-mode-tb" class="setup-pill active" type="button">TEAM BATTLE</button>
-                    <button id="lan-mode-sd" class="setup-pill" type="button">SEARCH &amp; DESTROY</button>
-                  </div>
-                </div>
-                <div class="setup-row">
-                  <span class="setup-label">MAP</span>
-                  <div class="setup-pills">
-                    <button id="lan-map-ruined" class="setup-pill" type="button">RUINED CITY</button>
-                    <button id="lan-map-d2" class="setup-pill active" type="button">SECTOR D2</button>
-                  </div>
-                </div>
-                <div class="setup-row">
-                  <span class="setup-label">WEATHER</span>
-                  <div class="setup-pills">
-                    <button id="lan-weather-day" class="setup-pill" type="button">DUST DAY</button>
-                    <button id="lan-weather-night" class="setup-pill active" type="button">NIGHT</button>
-                  </div>
-                </div>
-                <div class="setting-row setting-toggle-row lan-bot-row">
-                  <label for="lan-fill-bots-toggle">FILL EMPTY SLOTS WITH BOTS</label>
-                  <input id="lan-fill-bots-toggle" class="tactical-toggle" type="checkbox" checked />
-                </div>
-              </div>
-
-              <div id="lan-client-wait-msg" class="lan-client-wait hidden">
-                WAITING FOR HOST TO START MATCH...
-              </div>
-
-              <button id="lan-start-btn" class="btn-play lan-start-btn" type="button">
-                START LAN MATCH
-              </button>
+            <div id="menu-loadout-desc" class="loadout-desc">
+              M4A1 RIFLE · P226 PISTOL · 1 FRAG · 1 GROUND FLARE
+            </div>
+            <div id="lan-status-note" class="lan-note">
+              BOT MATCH + LOCAL LAN READY · NO INTERNET REQUIRED
             </div>
           </div>
 
-          <div id="mp-loadout-row" class="setup-row setup-loadout-row">
-            <span class="setup-label">LOADOUT</span>
-            <div class="setup-pills three-col">
-              <button id="menu-loadout-1" class="setup-pill active" type="button">[1] ASSAULT</button>
-              <button id="menu-loadout-2" class="setup-pill" type="button">[2] SNIPER</button>
-              <button id="menu-loadout-3" class="setup-pill" type="button">[3] CQB</button>
-            </div>
-          </div>
-
-          <div id="menu-loadout-desc" class="loadout-desc">
-            M4A1 RIFLE · P226 PISTOL · 1 FRAG · 1 GROUND FLARE
-          </div>
-          <div id="lan-status-note" class="lan-note">
-            BOT MATCH + LOCAL LAN READY · NO INTERNET REQUIRED
+          <div class="controls-strip modal-controls-strip">
+            <span><kbd>WASD</kbd> MOVE</span>
+            <span><kbd>SHIFT</kbd> SPRINT</span>
+            <span><kbd>1</kbd>/<kbd>2</kbd> WEAPON</span>
+            <span><kbd>G</kbd> FRAG</span>
+            <span><kbd>Q</kbd> GEAR</span>
+            <span><kbd>E</kbd> ACTION</span>
+            <span><kbd>RMB</kbd> ADS</span>
+            <span><kbd>N</kbd> NVG</span>
+            <span><kbd>M</kbd> MUSIC</span>
           </div>
         </div>
 
-        <div class="menu-actions">
-          <button id="play-btn" class="btn-play" type="button">PLAY</button>
-          <div class="menu-secondary-row">
-            <button id="settings-btn" class="btn-secondary" type="button">SETTINGS</button>
-            <button id="credits-btn" class="btn-secondary" type="button">CREDITS</button>
-          </div>
-        </div>
-
-        <div class="controls-strip">
-          <span><kbd>WASD</kbd> MOVE</span>
-          <span><kbd>SHIFT</kbd> SPRINT</span>
-          <span><kbd>1</kbd>/<kbd>2</kbd> WEAPON</span>
-          <span><kbd>G</kbd> FRAG</span>
-          <span><kbd>Q</kbd> GEAR</span>
-          <span><kbd>E</kbd> ACTION</span>
-          <span><kbd>RMB</kbd> ADS</span>
-          <span><kbd>N</kbd> NVG</span>
+        <div class="modal-footer play-modal-footer">
+          <button id="play-btn" class="btn-play modal-deploy-btn" type="button">DEPLOY TO SECTOR</button>
         </div>
       </div>
-
-      <div class="menu-footer-left">MISSION FIRST. MERCY NEVER.</div>
-      <div class="menu-footer-right">v1.0.0</div>
     </div>
 
     <!-- Cinematic Pause Menu (ESC) -->
@@ -713,7 +894,7 @@
             />
           </div>
 
-          <div class="setting-section-title">MENU MUSIC</div>
+          <div class="setting-section-title">BACKGROUND MUSIC</div>
 
           <div class="setting-row">
             <div class="setting-label-row">
@@ -732,14 +913,14 @@
           </div>
 
           <div class="setting-row setting-toggle-row">
-            <label for="music-mute-toggle">MUTE MENU MUSIC</label>
+            <label for="music-mute-toggle">MUTE MUSIC</label>
             <input id="music-mute-toggle" class="tactical-toggle" type="checkbox" />
           </div>
 
           <div class="setting-row">
             <div class="setting-label-row">
               <span>ACTIVE TRACK</span>
-              <span id="music-track-name" class="setting-val music-track-name">DEFAULT (menu-theme.mp3)</span>
+              <span id="music-track-name" class="setting-val music-track-name">DEFAULT (game.mp3)</span>
             </div>
             <div class="music-picker-row">
               <button id="choose-music-btn" class="btn-secondary music-btn" type="button">
@@ -778,7 +959,7 @@
           </div>
           <div class="credit-block">
             <div class="credit-role">AUDIO &amp; TEXTURES</div>
-            <div class="credit-name">100% Procedural Web Audio &amp; Canvas2D</div>
+            <div class="credit-name">Procedural Web Audio, Canvas2D &amp; Tactical Soundtrack</div>
           </div>
           <div class="credit-motto">MISSION FIRST. MERCY NEVER.</div>
         </div>

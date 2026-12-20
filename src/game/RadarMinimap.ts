@@ -18,6 +18,7 @@ export class RadarMinimap {
   private pois: DesertMapPOI[] = [];
   private boundsHalf = 29;
   private readonly pings: RadarPing[] = [];
+  private drawTimer = 0.08;
 
   constructor(canvasId = 'minimap-canvas') {
     const el = document.getElementById(canvasId);
@@ -72,6 +73,11 @@ export class RadarMinimap {
         this.pings.splice(i, 1);
       }
     }
+
+    // Throttle 2D canvas redraws to ~12.5 Hz to reduce mobile UI compositor overhead
+    this.drawTimer += dt;
+    if (this.drawTimer < 0.08) return;
+    this.drawTimer = 0;
 
     const w = this.canvas.width;
     const h = this.canvas.height;

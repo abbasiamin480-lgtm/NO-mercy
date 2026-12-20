@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { PlayerMoveState } from './PlayerController';
+import { getSharedGlowTexture } from './ProceduralTextures';
 
 export type WeaponType = 'rifle' | 'shotgun' | 'sniper' | 'pistol';
 
@@ -36,7 +37,6 @@ export class WeaponModel {
   private readonly pistolEjectAnchor = new THREE.Object3D();
 
   private readonly muzzleFlashGroup = new THREE.Group();
-  private readonly muzzleLight: THREE.PointLight;
   private readonly irLaserMesh: THREE.Mesh;
 
   private readonly restPositions: Record<WeaponType, THREE.Vector3> = {
@@ -295,14 +295,23 @@ export class WeaponModel {
       fin.rotation.z = (i * Math.PI) / 3;
       this.muzzleFlashGroup.add(fin);
     }
-    const flashCone = new THREE.Mesh(new THREE.ConeGeometry(0.042, 0.18, 8), flashCoreMat);
+    const flashCone = new THREE.Mesh(new THREE.ConeGeometry(0.042, 0.18, 6), flashCoreMat);
     flashCone.rotation.x = -Math.PI / 2;
     flashCone.position.z = -0.08;
     this.muzzleFlashGroup.add(flashCone);
 
-    this.muzzleLight = new THREE.PointLight(0xff9b3d, 0, 8.5, 2);
-    this.muzzleLight.position.copy(this.rifleMuzzleAnchor.position);
-    this.animPivot.add(this.muzzleLight);
+    const flashGlow = new THREE.Sprite(
+      new THREE.SpriteMaterial({
+        map: getSharedGlowTexture(),
+        color: 0xff9b3d,
+        transparent: true,
+        opacity: 0.72,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+      })
+    );
+    flashGlow.scale.setScalar(0.55);
+    this.muzzleFlashGroup.add(flashGlow);
 
     addPart(new THREE.BoxGeometry(0.032, 0.022, 0.075), polymer, -0.042, 0.024, -0.34, this.rifleGroup);
     const laserGeo = new THREE.CylinderGeometry(0.0022, 0.0022, 1, 6);
@@ -386,7 +395,6 @@ export class WeaponModel {
     };
     const anchor = muzzleAnchors[this.activeWeapon];
     this.muzzleFlashGroup.position.copy(anchor.position);
-    this.muzzleLight.position.copy(anchor.position);
 
     if (this.activeWeapon === 'shotgun') {
       this.recoilZ = 0.145;
@@ -416,7 +424,6 @@ export class WeaponModel {
     this.flashTimer = 0.05;
     this.muzzleFlashGroup.visible = !this.isSniperScoped();
     this.muzzleFlashGroup.rotation.z = Math.random() * Math.PI * 2;
-    this.muzzleLight.intensity = this.activeWeapon === 'shotgun' ? 11 : 8.2;
   }
 
   public startReload(): boolean {
@@ -513,9 +520,6 @@ export class WeaponModel {
       this.flashTimer -= dt;
       if (this.flashTimer <= 0) {
         this.muzzleFlashGroup.visible = false;
-        this.muzzleLight.intensity = 0;
-      } else {
-        this.muzzleLight.intensity = 8.2 * (this.flashTimer / 0.05);
       }
     }
 

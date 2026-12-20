@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { AllyNameplateInfo } from './AlliedSquadManager';
 import { ArenaCollisionWorld, sampleRampHeight } from './CollisionTypes';
+import { DifficultyLevel } from './Loadouts';
 import { SoldierModelFactory, SoldierRig, TeamColor } from './SoldierModel';
 import { hasTacticalLineOfSight, pickCoverPoint } from './TacticalCover';
 
@@ -21,6 +22,13 @@ export interface BRBot {
   velocity: THREE.Vector3;
   hp: number;
   maxHp: number;
+  armor: number;
+  maxArmor: number;
+  weaponTier: 0 | 1 | 2;
+  medkits: number;
+  healTimer: number;
+  lootGraceTimer: number;
+  airdropClaimTimer: number;
   speed: number;
   radius: number;
   coverTarget: THREE.Vector3 | null;
@@ -71,6 +79,13 @@ export interface BRCallbacks {
     isHeadshot: boolean
   ) => void;
   isSmokeBlocked: (a: THREE.Vector3, b: THREE.Vector3) => boolean;
+  onBotScavenge?: (
+    botPos: THREE.Vector3,
+    needsWeapon: boolean,
+    needsArmor: boolean,
+    needsMedkit: boolean
+  ) => 'weapon' | 'armor' | 'medkit' | null;
+  onBotClaimAirdrop?: (botPos: THREE.Vector3, botName: string, botTeam: TeamColor) => boolean;
 }
 
 export class BattleRoyaleManager {
@@ -85,16 +100,16 @@ export class BattleRoyaleManager {
   private readonly losRaycaster = new THREE.Raycaster();
   private nextId = 2001;
   private nvgActive = false;
+  private difficulty: DifficultyLevel = 'normal';
 
-  // Shrinking Toxic Red Smoke Zone (176m x 176m expanded map)
+  // Shrinking Toxic Red Smoke Zone (176m x 176m expanded map, ~4.5-6 min tactical match)
   private readonly zoneMesh: THREE.Mesh;
   private readonly zoneRingMesh: THREE.Mesh;
   private readonly zoneMat: THREE.MeshBasicMaterial;
   private zoneCenterX = 0;
   private zoneCenterZ = 0;
-  private zoneRadius = 90;
+  private zoneRadius = 92;
   private zoneElapsed = 0;
-  private readonly zoneMaxDuration = 135;
 
   // Warm-up + Helicopter Flight Parachute Drop
   private warmupActive = false;
@@ -114,6 +129,11 @@ export class BattleRoyaleManager {
     side: THREE.DoubleSide,
   });
   private readonly heliTempPos = new THREE.Vector3();
+  private readonly _desiredDir = new THREE.Vector3();
+  private readonly _toTarget = new THREE.Vector3();
+  private readonly _rightVec = new THREE.Vector3();
+  private readonly _zoneCenterTarget = new THREE.Vector3();
+  private aiFrameCount = 0;
 
   constructor(
     scene: THREE.Scene,
@@ -156,6 +176,10 @@ export class BattleRoyaleManager {
     this.zoneRingMesh.position.y = 0.06;
     this.zoneRingMesh.visible = false;
     this.scene.add(this.zoneRingMesh);
+  }
+
+  public setDifficulty(difficulty: DifficultyLevel): void {
+    this.difficulty = difficulty;
   }
 
   public setMapData(
@@ -218,7 +242,7 @@ export class BattleRoyaleManager {
 
     this.zoneCenterX = (Math.random() - 0.5) * 32;
     this.zoneCenterZ = (Math.random() - 0.5) * 32;
-    this.zoneRadius = 90;
+    this.zoneRadius = 92;
     this.zoneElapsed = 0;
     this.zoneMesh.visible = true;
     this.zoneRingMesh.visible = true;
@@ -227,22 +251,49 @@ export class BattleRoyaleManager {
     const enemyTeam: TeamColor = playerTeam === 'red' ? 'green' : 'red';
     const squadAllyCount = isSquad ? 3 : 0;
 
-    // All 15 AI bots board the helicopter and parachute toward POIs at staggered intervals
+    // Build well-spaced drop sectors (POIs + outer flanks) so bots spread evenly across the map
+    const dropSectors: { x: number; z: number }[] =
+      pois.length > 0
+        ? [
+            ...pois,
+            { x: -64, z: 0 },
+            { x: 64, z: 0 },
+            { x: 0, z: -64 },
+            { x: 0, z: 64 },
+          ]
+        : [
+            { x: -52, z: -48 },
+            { x: 52, z: -48 },
+            { x: 52, z: 50 },
+            { x: -52, z: 50 },
+            { x: 0, z: 0 },
+            { x: -62, z: 0 },
+            { x: 62, z: 0 },
+            { x: 0, z: -62 },
+          ];
+    // Shuffle sectors each match
+    for (let s = dropSectors.length - 1; s > 0; s--) {
+      const rIdx = Math.floor(Math.random() * (s + 1));
+      const tmp = dropSectors[s];
+      dropSectors[s] = dropSectors[rIdx];
+      dropSectors[rIdx] = tmp;
+    }
+
+    // All 15 AI bots board the helicopter and parachute toward staggered POIs
     for (let i = 0; i < 15; i++) {
       const isAlly = i < squadAllyCount;
       const squadId = isAlly ? 0 : isSquad ? Math.floor((i - squadAllyCount) / 3) + 1 : i + 1;
       const team: TeamColor = isAlly ? playerTeam : enemyTeam;
 
-      const poi =
-        pois.length > 0
-          ? pois[i % pois.length]
-          : { x: Math.cos(i * 1.1) * 45, z: Math.sin(i * 1.1) * 45 };
+      // Squadmates drop in same sector as their squad; solos get distinct sectors
+      const sectorIdx = isAlly ? 0 : isSquad ? squadId % dropSectors.length : i % dropSectors.length;
+      const poi = dropSectors[sectorIdx];
       const targetPos = new THREE.Vector3(
-        THREE.MathUtils.clamp(poi.x + (Math.random() - 0.5) * 22, -78, 78),
+        THREE.MathUtils.clamp(poi.x + (Math.random() - 0.5) * 20, -78, 78),
         0,
-        THREE.MathUtils.clamp(poi.z + (Math.random() - 0.5) * 22, -78, 78)
+        THREE.MathUtils.clamp(poi.z + (Math.random() - 0.5) * 20, -78, 78)
       );
-      const dropDelay = isAlly ? 2.2 + i * 0.45 : 0.7 + (i / 15) * 9.5 + Math.random() * 0.8;
+      const dropDelay = isAlly ? 2.0 + i * 0.5 : 1.0 + (i / 15) * 9.8 + Math.random() * 0.8;
 
       this.spawnBot(
         BR_BOT_NAMES[i % BR_BOT_NAMES.length],
@@ -289,6 +340,8 @@ export class BattleRoyaleManager {
     rig.root.add(chuteGroup);
     this.scene.add(rig.root);
 
+    const baseMaxHp = this.difficulty === 'easy' ? 85 : this.difficulty === 'hard' ? 115 : 100;
+    const baseArmor = this.difficulty === 'easy' ? 0 : this.difficulty === 'hard' ? 50 : 25;
     const bot: BRBot = {
       id,
       name,
@@ -297,16 +350,23 @@ export class BattleRoyaleManager {
       rig,
       position: pos,
       velocity: new THREE.Vector3(),
-      hp: 100,
-      maxHp: 100,
-      speed: role === 'rusher' ? 5.2 : 4.2,
+      hp: baseMaxHp,
+      maxHp: baseMaxHp,
+      armor: baseArmor,
+      maxArmor: 100,
+      weaponTier: 0,
+      medkits: this.difficulty === 'hard' ? 2 : 1,
+      healTimer: 0,
+      lootGraceTimer: startInPlane ? 9.0 + Math.random() * 4.0 : 0,
+      airdropClaimTimer: 0,
+      speed: role === 'rusher' ? 5.2 : 4.3,
       radius: 0.44,
       coverTarget: null,
       coverTimer: 2 + Math.random() * 3,
       strafeDir: Math.random() > 0.5 ? 1 : -1,
       strafeTimer: 1.5 + Math.random() * 1.5,
       burstRemaining: 0,
-      burstCooldown: 1.2 + Math.random() * 1.2,
+      burstCooldown: 1.4 + Math.random() * 1.2,
       shotIntervalTimer: 0,
       flashTimer: 0,
       staggerTimer: 0,
@@ -344,14 +404,25 @@ export class BattleRoyaleManager {
   }
 
   public getZoneState(): BRZoneState {
-    const progress = Math.min(1, this.zoneElapsed / this.zoneMaxDuration);
-    const phase = Math.min(4, Math.floor(progress * 4) + 1);
+    const t = this.zoneElapsed;
+    let phase = 1;
+    let dps = 3;
+    if (t >= 225) {
+      phase = 4;
+      dps = 16;
+    } else if (t >= 160) {
+      phase = 3;
+      dps = 10;
+    } else if (t >= 85) {
+      phase = 2;
+      dps = 6;
+    }
     return {
       centerX: this.zoneCenterX,
       centerZ: this.zoneCenterZ,
       radius: this.zoneRadius,
       phase,
-      dps: 3 + phase * 2,
+      dps,
     };
   }
 
@@ -493,7 +564,13 @@ export class BattleRoyaleManager {
     const bot = this.botMap.get(botId);
     if (!bot || bot.dead) return null;
 
-    const finalDmg = isHeadshot ? baseDamage * 2 : baseDamage;
+    let finalDmg = isHeadshot ? baseDamage * 1.75 : baseDamage;
+    if (bot.armor > 0) {
+      const absorbRatio = isHeadshot ? 0.25 : 0.55;
+      const absorbed = Math.min(bot.armor, finalDmg * absorbRatio);
+      bot.armor -= absorbed;
+      finalDmg -= absorbed;
+    }
     bot.hp -= finalDmg;
     bot.flashTimer = 0.12;
     bot.staggerTimer = isHeadshot ? 0.22 : 0.12;
@@ -594,17 +671,26 @@ export class BattleRoyaleManager {
   ): void {
     this.dropElapsed += dt;
 
-    // 1. Shrink Toxic Red Smoke Zone smoothly once combatants land (135s: 90m -> 5m)
+    // 1. 4-Phase Toxic Red Smoke Zone (275s total collapse: generous loot/rotate early, lethal late)
     if (!this.warmupActive && !isAirbornePhase) {
       this.zoneElapsed += dt;
-      const t = Math.min(1, this.zoneElapsed / this.zoneMaxDuration);
-      this.zoneRadius = THREE.MathUtils.lerp(90, 5.0, t);
+      const t = this.zoneElapsed;
+      if (t < 85) {
+        this.zoneRadius = THREE.MathUtils.lerp(92, 64, t / 85);
+      } else if (t < 160) {
+        this.zoneRadius = THREE.MathUtils.lerp(64, 38, (t - 85) / 75);
+      } else if (t < 225) {
+        this.zoneRadius = THREE.MathUtils.lerp(38, 17, (t - 160) / 65);
+      } else {
+        this.zoneRadius = THREE.MathUtils.lerp(17, 4.5, Math.min(1, (t - 225) / 50));
+      }
       this.syncZoneMeshes();
     }
 
+    this.aiFrameCount++;
     const zoneDps = this.getZoneState().dps;
-    const desiredDir = new THREE.Vector3();
-    const toTarget = new THREE.Vector3();
+    const desiredDir = this._desiredDir;
+    const toTarget = this._toTarget;
 
     const flightFrac = Math.min(1, this.dropElapsed / Math.max(1, this.flightDuration));
     this.heliTempPos.lerpVectors(this.flightStart, this.flightEnd, flightFrac);
@@ -697,6 +783,56 @@ export class BattleRoyaleManager {
       if (b.staggerTimer > 0) {
         b.staggerTimer = Math.max(0, b.staggerTimer - dt);
       }
+      if (b.lootGraceTimer > 0) {
+        b.lootGraceTimer = Math.max(0, b.lootGraceTimer - dt);
+      }
+
+      // Scavenge nearby ground loot (weapons, armor plates, medkits)
+      if (!this.warmupActive && this.callbacks.onBotScavenge && (i + this.aiFrameCount) % 4 === 0) {
+        const picked = this.callbacks.onBotScavenge(
+          b.position,
+          b.weaponTier === 0,
+          b.armor < b.maxArmor * 0.75,
+          b.medkits < 2
+        );
+        if (picked === 'weapon') {
+          b.weaponTier = 1;
+        } else if (picked === 'armor') {
+          b.armor = Math.min(b.maxArmor, b.armor + 50);
+        } else if (picked === 'medkit') {
+          b.medkits = Math.min(3, b.medkits + 1);
+        }
+      }
+
+      // Heal behind cover when injured
+      if (!this.warmupActive && b.hp < b.maxHp * 0.55 && b.medkits > 0 && b.burstRemaining === 0) {
+        b.healTimer += dt;
+        if (b.healTimer >= 2.2) {
+          b.healTimer = 0;
+          b.medkits -= 1;
+          b.hp = Math.min(b.maxHp, b.hp + 45);
+        }
+      } else {
+        b.healTimer = Math.max(0, b.healTimer - dt * 0.5);
+      }
+
+      // Contest & claim Airdrop crates if nearby
+      if (
+        !this.warmupActive &&
+        airdropPos &&
+        b.position.distanceToSquared(airdropPos) <= 3.6 * 3.6
+      ) {
+        b.airdropClaimTimer += dt;
+        if (b.airdropClaimTimer >= 1.5 && this.callbacks.onBotClaimAirdrop?.(b.position, b.name, b.team)) {
+          b.airdropClaimTimer = 0;
+          b.weaponTier = 2;
+          b.armor = b.maxArmor;
+          b.hp = b.maxHp;
+          b.medkits = Math.min(3, b.medkits + 1);
+        }
+      } else {
+        b.airdropClaimTimer = 0;
+      }
 
       // Find nearest hostile combatant (player if alive & diff squad, or another bot from diff squad)
       let targetPos: THREE.Vector3 | null = null;
@@ -718,40 +854,44 @@ export class BattleRoyaleManager {
         }
       }
 
-      // Move inside safe zone first if near or outside border
+      // Flee shrinking Red Smoke Zone EARLY (before taking toxic damage)
       const distFromZoneCenter = Math.hypot(
         b.position.x - this.zoneCenterX,
         b.position.z - this.zoneCenterZ
       );
-      const outsideSafe = !this.warmupActive && distFromZoneCenter > this.zoneRadius * 0.85;
+      const outsideSafe = !this.warmupActive && distFromZoneCenter > this.zoneRadius * 0.7;
 
       b.coverTimer -= dt;
       if (b.coverTimer <= 0 || !b.coverTarget) {
-        b.coverTimer = 3.2 + Math.random() * 2.5;
+        b.coverTimer = outsideSafe ? 1.8 : 2.8 + Math.random() * 2.2;
         if (outsideSafe) {
+          const inwardR = Math.max(2, this.zoneRadius * 0.42);
           b.coverTarget = new THREE.Vector3(
-            this.zoneCenterX + (Math.random() - 0.5) * this.zoneRadius * 0.5,
+            this.zoneCenterX + (Math.random() - 0.5) * inwardR,
             0,
-            this.zoneCenterZ + (Math.random() - 0.5) * this.zoneRadius * 0.5
+            this.zoneCenterZ + (Math.random() - 0.5) * inwardR
           );
         } else if (
+          !this.warmupActive &&
           airdropPos &&
-          b.position.distanceToSquared(airdropPos) < 52 * 52 &&
-          Math.random() < 0.45
+          b.weaponTier < 2 &&
+          Math.hypot(airdropPos.x - this.zoneCenterX, airdropPos.z - this.zoneCenterZ) < this.zoneRadius * 0.9 &&
+          b.position.distanceToSquared(airdropPos) < 62 * 62 &&
+          (b.id % 2 === 0 || b.position.distanceToSquared(airdropPos) < 28 * 28)
         ) {
-          // Nearby bots converge around landed Airdrops for firefights
+          // Nearby bots actively contest landed/incoming Airdrops!
           b.coverTarget = new THREE.Vector3(
-            airdropPos.x + (Math.random() - 0.5) * 8,
+            airdropPos.x + (Math.random() - 0.5) * 3.0,
             0,
-            airdropPos.z + (Math.random() - 0.5) * 8
+            airdropPos.z + (Math.random() - 0.5) * 3.0
           );
         } else if (targetPos) {
-          b.coverTarget = pickCoverPoint(b.position, targetPos, 10, 22, this.coverPoints);
+          b.coverTarget = pickCoverPoint(b.position, targetPos, 11, 23, this.coverPoints);
         }
       }
 
-      const navTarget =
-        b.coverTarget ?? new THREE.Vector3(this.zoneCenterX, 0, this.zoneCenterZ);
+      this._zoneCenterTarget.set(this.zoneCenterX, 0, this.zoneCenterZ);
+      const navTarget = b.coverTarget ?? this._zoneCenterTarget;
       toTarget.subVectors(navTarget, b.position);
       toTarget.y = 0;
       const navDist = toTarget.length();
@@ -763,7 +903,7 @@ export class BattleRoyaleManager {
         b.strafeDir *= -1;
       }
 
-      const right = new THREE.Vector3(-toTarget.z, 0, toTarget.x);
+      const right = this._rightVec.set(-toTarget.z, 0, toTarget.x);
       desiredDir.set(0, 0, 0);
       if (navDist > 1.5) {
         desiredDir.copy(toTarget).addScaledVector(right, b.strafeDir * 0.25);
@@ -787,7 +927,8 @@ export class BattleRoyaleManager {
 
       if (desiredDir.lengthSq() > 0.001) desiredDir.normalize();
 
-      const spd = b.staggerTimer > 0 ? b.speed * 0.3 : b.speed;
+      const zoneSprintBoost = outsideSafe ? 1.18 : 1.0;
+      const spd = (b.staggerTimer > 0 ? b.speed * 0.3 : b.speed) * zoneSprintBoost;
       b.velocity.x = THREE.MathUtils.lerp(b.velocity.x, desiredDir.x * spd, Math.min(1, dt * 8));
       b.velocity.z = THREE.MathUtils.lerp(b.velocity.z, desiredDir.z * spd, Math.min(1, dt * 8));
 
@@ -805,9 +946,24 @@ export class BattleRoyaleManager {
       const horizSpeed = Math.hypot(b.velocity.x, b.velocity.z);
       b.rig.setAnimState(dt, horizSpeed, 0, targetPos !== null, b.staggerTimer / 0.22);
 
-      // Bot Combat
-      if (targetPos && b.staggerTimer <= 0) {
-        this.updateBotCombat(b, dt, targetPos, targetBot, playerTeam);
+      // Bot Combat (pause firing while healing; throttle distant bots)
+      if (targetPos && b.staggerTimer <= 0 && b.healTimer <= 0.1) {
+        const distantIdle =
+          playerPos !== null &&
+          b.position.distanceToSquared(playerPos) > 1444 &&
+          b.burstRemaining === 0;
+        if (!distantIdle || (i + this.aiFrameCount) % 2 === 0) {
+          const farFromPlayer =
+            playerPos === null || b.position.distanceToSquared(playerPos) > 1296;
+          this.updateBotCombat(
+            b,
+            distantIdle ? dt * 2 : dt,
+            targetPos,
+            targetBot,
+            playerTeam,
+            farFromPlayer
+          );
+        }
       }
     }
   }
@@ -817,10 +973,13 @@ export class BattleRoyaleManager {
     dt: number,
     targetPos: THREE.Vector3,
     targetBot: BRBot | null,
-    playerTeam: TeamColor
+    playerTeam: TeamColor,
+    farFromPlayer: boolean
   ): void {
     const dist = b.position.distanceTo(targetPos);
-    if (dist > 34) return;
+    if (dist > 36) return;
+    // Brief landing grace period unless fighting at close quarters (prevents 15s instant wipes)
+    if (targetBot && b.lootGraceTimer > 0 && dist > 14) return;
 
     const canSee = hasTacticalLineOfSight(
       this.losRaycaster,
@@ -834,24 +993,34 @@ export class BattleRoyaleManager {
       b.shotIntervalTimer -= dt;
       if (b.shotIntervalTimer <= 0) {
         b.burstRemaining--;
-        b.shotIntervalTimer = 0.13;
+        b.shotIntervalTimer = b.weaponTier === 2 ? 0.1 : 0.13;
 
         if (canSee) {
           b.rig.muzzlePoint.updateWorldMatrix(true, false);
           const muzzle = b.rig.muzzlePoint.getWorldPosition(new THREE.Vector3());
           const aimCenter = new THREE.Vector3(targetPos.x, targetPos.y + 1.25, targetPos.z);
           const dir = new THREE.Vector3().subVectors(aimCenter, muzzle).normalize();
-          dir.x += (Math.random() - 0.5) * 0.085;
-          dir.y += (Math.random() - 0.5) * 0.06;
-          dir.z += (Math.random() - 0.5) * 0.085;
+          const spread = this.difficulty === 'easy' ? 0.11 : this.difficulty === 'hard' ? 0.065 : 0.085;
+          dir.x += (Math.random() - 0.5) * spread;
+          dir.y += (Math.random() - 0.5) * spread * 0.7;
+          dir.z += (Math.random() - 0.5) * spread;
           dir.normalize();
 
-          const hit = Math.random() < (targetBot ? 0.55 : 0.45);
+          const basePlayerAcc =
+            this.difficulty === 'easy' ? 0.3 : this.difficulty === 'hard' ? 0.62 : 0.48;
+          const botVsBotAcc = farFromPlayer ? 0.22 : 0.38;
+          const hit = Math.random() < (targetBot ? botVsBotAcc : basePlayerAcc);
           const endPt = hit ? aimCenter : muzzle.clone().addScaledVector(dir, dist);
-          const dmg = 6;
+
+          const tierBonus = b.weaponTier === 2 ? 1.4 : b.weaponTier === 1 ? 1.1 : 0.9;
+          const playerDmgBase =
+            this.difficulty === 'easy' ? 6 : this.difficulty === 'hard' ? 12 : 9;
+          const dmg = targetBot
+            ? Math.round((farFromPlayer ? 4.5 : 8) * tierBonus)
+            : Math.max(3, Math.round(playerDmgBase * tierBonus));
 
           if (targetBot && hit) {
-            this.applyDamage(targetBot.id, dmg * 2.2, Math.random() < 0.16, b.name, b.team);
+            this.applyDamage(targetBot.id, dmg, Math.random() < 0.12, b.name, b.team);
           }
 
           this.callbacks.onBotShoot(
@@ -871,9 +1040,15 @@ export class BattleRoyaleManager {
     b.burstCooldown -= dt;
     if (b.burstCooldown <= 0) {
       if (canSee) {
-        b.burstRemaining = 3;
+        b.burstRemaining = b.weaponTier === 2 ? 4 : 3;
         b.shotIntervalTimer = 0.05;
-        b.burstCooldown = 1.45 + Math.random() * 0.9;
+        if (this.difficulty === 'easy') {
+          b.burstCooldown = 2.0 + Math.random() * 0.9;
+        } else if (this.difficulty === 'hard') {
+          b.burstCooldown = 0.85 + Math.random() * 0.5;
+        } else {
+          b.burstCooldown = 1.25 + Math.random() * 0.65;
+        }
       } else {
         b.burstCooldown = 0.4;
       }

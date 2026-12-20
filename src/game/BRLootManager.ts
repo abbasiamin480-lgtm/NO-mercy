@@ -27,32 +27,127 @@ export class BRLootManager {
   private nextId = 1;
   private elapsed = 0;
 
+  // Shared geometries & materials (zero GPU memory leak across spawns/restarts)
+  private readonly gunBodyGeo = new THREE.BoxGeometry(0.12, 0.14, 0.72);
+  private readonly sniperBodyGeo = new THREE.BoxGeometry(0.12, 0.14, 0.95);
+  private readonly crateBaseGeo = new THREE.BoxGeometry(0.55, 0.12, 1.05);
+  private readonly armorPlateGeo = new THREE.BoxGeometry(0.38, 0.44, 0.12);
+  private readonly medBoxGeo = new THREE.BoxGeometry(0.42, 0.22, 0.32);
+  private readonly medCross1Geo = new THREE.BoxGeometry(0.18, 0.05, 0.06);
+  private readonly medCross2Geo = new THREE.BoxGeometry(0.06, 0.05, 0.18);
+  private readonly nvgCellGeo = new THREE.CylinderGeometry(0.09, 0.09, 0.28, 8);
+  private readonly ammoBoxGeo = new THREE.BoxGeometry(0.44, 0.24, 0.28);
+  private readonly ammoBandGeo = new THREE.BoxGeometry(0.46, 0.05, 0.09);
+  private readonly canGeo = new THREE.CylinderGeometry(0.075, 0.075, 0.25, 8);
+  private readonly ringGeo = new THREE.RingGeometry(0.28, 0.36, 12);
+
+  private readonly gunMat = new THREE.MeshStandardMaterial({ color: 0x1b1d22, metalness: 0.75, roughness: 0.4 });
+  private readonly crateBaseMat = new THREE.MeshStandardMaterial({ color: 0x2b2924, roughness: 0.75 });
+  private readonly armorMat = new THREE.MeshStandardMaterial({
+    color: 0x1e293b,
+    emissive: 0x0284c7,
+    emissiveIntensity: 0.7,
+    roughness: 0.4,
+  });
+  private readonly medBoxMat = new THREE.MeshStandardMaterial({ color: 0xe5e7eb, roughness: 0.4 });
+  private readonly medCrossMat = new THREE.MeshBasicMaterial({ color: 0xef4444 });
+  private readonly nvgMat = new THREE.MeshStandardMaterial({
+    color: 0x14532d,
+    emissive: 0x22c55e,
+    emissiveIntensity: 0.85,
+  });
+  private readonly ammoBoxMat = new THREE.MeshStandardMaterial({ color: 0x2b3027, roughness: 0.65 });
+  private readonly ammoBandMat = new THREE.MeshBasicMaterial({ color: 0xf59e0b });
+  private readonly fragMat = new THREE.MeshStandardMaterial({ color: 0x24262b, emissive: 0xef4444, emissiveIntensity: 0.55 });
+  private readonly smokeMat = new THREE.MeshStandardMaterial({ color: 0x24262b, emissive: 0x9ca3af, emissiveIntensity: 0.55 });
+  private readonly flareMat = new THREE.MeshStandardMaterial({ color: 0x24262b, emissive: 0xff2233, emissiveIntensity: 0.55 });
+
+  private readonly ringMats = new Map<number, THREE.MeshBasicMaterial>();
+
   constructor(scene: THREE.Scene) {
     this.scene = scene;
+  }
+
+  private getRingMaterial(colorHex: number): THREE.MeshBasicMaterial {
+    let mat = this.ringMats.get(colorHex);
+    if (!mat) {
+      mat = new THREE.MeshBasicMaterial({
+        color: colorHex,
+        transparent: true,
+        opacity: 0.55,
+        side: THREE.DoubleSide,
+        depthWrite: false,
+      });
+      this.ringMats.set(colorHex, mat);
+    }
+    return mat;
   }
 
   public spawnInitialLoot(points: THREE.Vector3[]): void {
     this.clear();
 
-    const pool: BRLootKind[] = [
-      'rifle',
+    // Weighted ground rarity: rifles/snipers/armor/medkits are scarcer on open ground
+    const groundPool: BRLootKind[] = [
+      'ammo',
+      'ammo',
       'shotgun',
-      'sniper',
-      'armor',
-      'armor',
-      'medkit',
-      'ammo',
-      'ammo',
       'frag',
       'smoke',
       'flare',
       'nvg_battery',
+      'ammo',
+      'medkit',
+      'armor',
+      'shotgun',
+      'rifle',
+      'ammo',
+      'frag',
+      'smoke',
+      'medkit',
+      'armor',
+      'rifle',
+      'sniper',
     ];
 
     for (let i = 0; i < points.length; i++) {
-      const kind = pool[i % pool.length];
-      this.spawnLoot(kind, points[i]);
+      // Elevated / risky POI spots (y >= 1.5) have boosted chance for tactical rifles/snipers/armor
+      const pt = points[i];
+      let kind: BRLootKind;
+      if (pt.y >= 1.5) {
+        const highTier: BRLootKind[] = ['rifle', 'armor', 'sniper', 'medkit', 'shotgun'];
+        kind = highTier[i % highTier.length];
+      } else {
+        kind = groundPool[(i * 7 + Math.floor(Math.random() * 3)) % groundPool.length];
+      }
+      this.spawnLoot(kind, pt);
     }
+  }
+
+  public tryBotScavenge(
+    botPos: THREE.Vector3,
+    needsWeapon: boolean,
+    needsArmor: boolean,
+    needsMedkit: boolean
+  ): BRLootKind | null {
+    for (let i = this.items.length - 1; i >= 0; i--) {
+      const it = this.items[i];
+      const dx = botPos.x - it.position.x;
+      const dz = botPos.z - it.position.z;
+      if (dx * dx + dz * dz > 2.4 * 2.4) continue;
+      if (Math.abs(botPos.y + 0.5 - it.position.y) > 2.0) continue;
+
+      const isWeapon = it.kind === 'rifle' || it.kind === 'sniper' || it.kind === 'shotgun';
+      if (
+        (isWeapon && needsWeapon) ||
+        (it.kind === 'armor' && needsArmor) ||
+        (it.kind === 'medkit' && needsMedkit)
+      ) {
+        this.scene.remove(it.mesh);
+        this.items.splice(i, 1);
+        return it.kind;
+      }
+    }
+    return null;
   }
 
   public spawnDropBurst(pos: THREE.Vector3): void {
@@ -77,98 +172,44 @@ export class BRLootManager {
     if (kind === 'rifle' || kind === 'sniper' || kind === 'shotgun') {
       accentColor = 0xfbbf24;
       label = kind === 'rifle' ? 'M4A1 RIFLE' : kind === 'sniper' ? 'M24-X SNIPER' : 'M870 SHOTGUN';
-      const gunLen = kind === 'sniper' ? 0.95 : 0.72;
-      const body = new THREE.Mesh(
-        new THREE.BoxGeometry(0.12, 0.14, gunLen),
-        new THREE.MeshStandardMaterial({ color: 0x1b1d22, metalness: 0.75, roughness: 0.4 })
-      );
+      const body = new THREE.Mesh(kind === 'sniper' ? this.sniperBodyGeo : this.gunBodyGeo, this.gunMat);
       mesh.add(body);
-      const crateBase = new THREE.Mesh(
-        new THREE.BoxGeometry(0.55, 0.12, 1.05),
-        new THREE.MeshStandardMaterial({ color: 0x2b2924, roughness: 0.75 })
-      );
+      const crateBase = new THREE.Mesh(this.crateBaseGeo, this.crateBaseMat);
       crateBase.position.y = -0.14;
       mesh.add(crateBase);
     } else if (kind === 'armor') {
       accentColor = 0x38bdf8;
       label = '+50 ARMOR PLATE';
-      const plate = new THREE.Mesh(
-        new THREE.BoxGeometry(0.38, 0.44, 0.12),
-        new THREE.MeshStandardMaterial({
-          color: 0x1e293b,
-          emissive: 0x0284c7,
-          emissiveIntensity: 0.7,
-          roughness: 0.4,
-        })
-      );
+      const plate = new THREE.Mesh(this.armorPlateGeo, this.armorMat);
       plate.rotation.x = 0.35;
       mesh.add(plate);
     } else if (kind === 'medkit') {
       accentColor = 0xef4444;
       label = '+35 HP MEDKIT';
-      const box = new THREE.Mesh(
-        new THREE.BoxGeometry(0.42, 0.22, 0.32),
-        new THREE.MeshStandardMaterial({ color: 0xe5e7eb, roughness: 0.4 })
-      );
-      const cross = new THREE.Mesh(
-        new THREE.BoxGeometry(0.18, 0.05, 0.06),
-        new THREE.MeshBasicMaterial({ color: 0xef4444 })
-      );
+      const box = new THREE.Mesh(this.medBoxGeo, this.medBoxMat);
+      const cross = new THREE.Mesh(this.medCross1Geo, this.medCrossMat);
       cross.position.y = 0.12;
-      const cross2 = new THREE.Mesh(
-        new THREE.BoxGeometry(0.06, 0.05, 0.18),
-        new THREE.MeshBasicMaterial({ color: 0xef4444 })
-      );
+      const cross2 = new THREE.Mesh(this.medCross2Geo, this.medCrossMat);
       cross2.position.y = 0.12;
       mesh.add(box, cross, cross2);
     } else if (kind === 'nvg_battery') {
       accentColor = 0x4ade80;
       label = '+50% NVG BATTERY';
-      const cell = new THREE.Mesh(
-        new THREE.CylinderGeometry(0.09, 0.09, 0.28, 10),
-        new THREE.MeshStandardMaterial({
-          color: 0x14532d,
-          emissive: 0x22c55e,
-          emissiveIntensity: 0.85,
-        })
-      );
-      mesh.add(cell);
+      mesh.add(new THREE.Mesh(this.nvgCellGeo, this.nvgMat));
     } else if (kind === 'ammo') {
       accentColor = 0xd97706;
       label = 'AMMO CRATE';
-      const box = new THREE.Mesh(
-        new THREE.BoxGeometry(0.44, 0.24, 0.28),
-        new THREE.MeshStandardMaterial({ color: 0x2b3027, roughness: 0.65 })
-      );
-      const band = new THREE.Mesh(
-        new THREE.BoxGeometry(0.46, 0.05, 0.09),
-        new THREE.MeshBasicMaterial({ color: 0xf59e0b })
-      );
+      const box = new THREE.Mesh(this.ammoBoxGeo, this.ammoBoxMat);
+      const band = new THREE.Mesh(this.ammoBandGeo, this.ammoBandMat);
       mesh.add(box, band);
     } else {
       accentColor = kind === 'frag' ? 0xef4444 : kind === 'flare' ? 0xff2233 : 0x9ca3af;
       label = kind === 'frag' ? '+1 FRAG' : kind === 'smoke' ? '+1 SMOKE' : '+1 FLARE';
-      const can = new THREE.Mesh(
-        new THREE.CylinderGeometry(0.075, 0.075, 0.25, 8),
-        new THREE.MeshStandardMaterial({
-          color: 0x24262b,
-          emissive: accentColor,
-          emissiveIntensity: 0.55,
-        })
-      );
-      mesh.add(can);
+      const canMat = kind === 'frag' ? this.fragMat : kind === 'flare' ? this.flareMat : this.smokeMat;
+      mesh.add(new THREE.Mesh(this.canGeo, canMat));
     }
 
-    // Subtle glowing ground ring
-    const ring = new THREE.Mesh(
-      new THREE.RingGeometry(0.28, 0.36, 16),
-      new THREE.MeshBasicMaterial({
-        color: accentColor,
-        transparent: true,
-        opacity: 0.55,
-        side: THREE.DoubleSide,
-      })
-    );
+    const ring = new THREE.Mesh(this.ringGeo, this.getRingMaterial(accentColor));
     ring.rotation.x = -Math.PI / 2;
     ring.position.y = -0.24;
     mesh.add(ring);

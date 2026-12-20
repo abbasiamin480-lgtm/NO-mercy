@@ -1,11 +1,11 @@
 export class MusicManager {
   private readonly audio: HTMLAudioElement;
-  private readonly defaultUrl = './audio/menu-theme.mp3';
+  private readonly defaultUrl = './audio/game.mp3';
 
   private defaultAvailable: boolean | null = null;
   private defaultProbeStarted = false;
   private customObjectUrl: string | null = null;
-  private trackLabel = 'DEFAULT (menu-theme.mp3)';
+  private trackLabel = 'DEFAULT (game.mp3)';
 
   private targetActive = true;
   private desiredVolume = 0.45;
@@ -19,6 +19,14 @@ export class MusicManager {
     this.audio.loop = true;
     this.audio.preload = 'auto';
     this.audio.volume = 0;
+    // Pre-assign default source synchronously so the very first user gesture in Android WebView
+    // can invoke audio.play() directly inside the event handler without awaiting fetch().
+    this.audio.src = this.defaultUrl;
+    this.audio.addEventListener('error', () => {
+      if (!this.customObjectUrl && this.defaultAvailable === null) {
+        this.defaultAvailable = false;
+      }
+    });
   }
 
   public async probeDefaultTrack(): Promise<void> {
@@ -31,14 +39,24 @@ export class MusicManager {
       if (res.ok && !ct.includes('text/html')) {
         this.defaultAvailable = true;
         if (!this.customObjectUrl) {
-          this.audio.src = this.defaultUrl;
+          if (!this.audio.src || !this.audio.src.endsWith('game.mp3')) {
+            this.audio.src = this.defaultUrl;
+          }
           this.tryStartPlayback();
         }
       } else {
         this.defaultAvailable = false;
+        if (!this.customObjectUrl) {
+          this.audio.pause();
+          this.audio.removeAttribute('src');
+        }
       }
     } catch {
-      this.defaultAvailable = false;
+      // Some local Android WebView schemes block HEAD fetch; allow <audio> tag to load directly
+      this.defaultAvailable = true;
+      if (!this.customObjectUrl) {
+        this.tryStartPlayback();
+      }
     }
   }
 
@@ -56,6 +74,9 @@ export class MusicManager {
 
   public unlockFromGesture(): void {
     this.unlocked = true;
+    if (!this.customObjectUrl && this.defaultAvailable !== false && !this.audio.src) {
+      this.audio.src = this.defaultUrl;
+    }
     if (!this.defaultProbeStarted) {
       void this.probeDefaultTrack();
     }
@@ -92,7 +113,7 @@ export class MusicManager {
     this.backgroundPaused = paused;
     if (paused) {
       this.audio.pause();
-    } else if (this.targetActive && this.currentFade > 0.01) {
+    } else if (this.targetActive && !this.muted && this.unlocked) {
       this.tryStartPlayback();
     }
   }
@@ -117,23 +138,23 @@ export class MusicManager {
       URL.revokeObjectURL(this.customObjectUrl);
       this.customObjectUrl = null;
     }
-    this.trackLabel = 'DEFAULT (menu-theme.mp3)';
+    this.trackLabel = 'DEFAULT (game.mp3)';
     this.audio.pause();
     this.audio.removeAttribute('src');
     this.currentFade = 0;
-    if (this.defaultAvailable) {
+    if (this.defaultAvailable !== false) {
       this.audio.src = this.defaultUrl;
       this.tryStartPlayback();
     }
   }
 
   public update(dt: number): void {
-    const hasSrc = Boolean(this.customObjectUrl || this.defaultAvailable);
-    if (!hasSrc) return;
+    const hasSrc = Boolean(this.customObjectUrl || this.defaultAvailable !== false);
+    if (!hasSrc || !this.audio.src) return;
 
     const wantsSound = this.targetActive && !this.muted && !this.backgroundPaused && this.unlocked;
     const targetFade = wantsSound ? 1.0 : 0.0;
-    const fadeSpeed = wantsSound ? 1.1 : 2.6; // Gentle fade-in, crisp fade-out on Deploy
+    const fadeSpeed = wantsSound ? 0.85 : 3.0; // Smooth fade-in, crisp fade-out on mute
 
     if (Math.abs(this.currentFade - targetFade) > 0.002) {
       if (this.currentFade < targetFade) {
@@ -157,12 +178,12 @@ export class MusicManager {
 
   private tryStartPlayback(): void {
     if (!this.unlocked || this.backgroundPaused || !this.targetActive || this.muted) return;
-    if (!this.customObjectUrl && !this.defaultAvailable) return;
+    if (!this.customObjectUrl && this.defaultAvailable === false) return;
     if (!this.audio.src) return;
 
     if (this.audio.paused) {
       void this.audio.play().catch(() => {
-        // Browser blocked until user gesture; will retry on unlockFromGesture()
+        // WebView/browser blocked until user gesture; will retry on unlockFromGesture()
       });
     }
   }

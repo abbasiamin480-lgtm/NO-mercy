@@ -3,14 +3,20 @@ import {
   ArenaBuildResult,
   EntryAlley,
   FlareSource,
+  MapBuildOptions,
   MinimapRect,
 } from './ArenaMap';
 import { BoxCollider, RampCollider, RampHighEdge } from './CollisionTypes';
-import { createSectorD2Materials } from './ProceduralTextures';
+import { createSectorD2Materials, getSharedGlowTexture } from './ProceduralTextures';
 
-export function buildSectorD2Arena(scene: THREE.Scene): ArenaBuildResult {
+export function buildSectorD2Arena(
+  scene: THREE.Scene,
+  options: MapBuildOptions = {}
+): ArenaBuildResult {
+  const dynamicPointLights = options.dynamicPointLights ?? false;
   const group = new THREE.Group();
   const mats = createSectorD2Materials();
+  const glowTex = getSharedGlowTexture();
   const boxes: BoxCollider[] = [];
   const ramps: RampCollider[] = [];
   const shootableMeshes: THREE.Object3D[] = [];
@@ -150,24 +156,42 @@ export function buildSectorD2Arena(scene: THREE.Scene): ArenaBuildResult {
     ramps.push({ minX, maxX, minY, maxY, minZ, maxZ, highEdge });
   };
 
+  const flareGlowMat = new THREE.SpriteMaterial({
+    map: glowTex,
+    color: 0xff2a2a,
+    transparent: true,
+    opacity: 0.85,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+  });
+
   const addFlare = (x: number, y: number, z: number): void => {
-    const body = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.06, 0.34, 8), mats.flareBody);
+    const body = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.06, 0.34, 6), mats.flareBody);
     body.position.set(x, y + 0.07, z);
     body.rotation.z = 1.25;
     group.add(body);
 
     const tipPos = new THREE.Vector3(x - 0.14, y + 0.13, z);
-    const tip = new THREE.Mesh(new THREE.SphereGeometry(0.07, 8, 8), mats.flareTip);
+    const tip = new THREE.Mesh(new THREE.SphereGeometry(0.07, 6, 6), mats.flareTip);
     tip.position.copy(tipPos);
     group.add(tip);
 
-    const light = new THREE.PointLight(0xff2222, 6.2, 16, 1.7);
-    light.position.set(tipPos.x, tipPos.y + 0.35, tipPos.z);
-    group.add(light);
+    const glowSprite = new THREE.Sprite(flareGlowMat.clone());
+    glowSprite.position.set(tipPos.x, tipPos.y + 0.18, tipPos.z);
+    glowSprite.scale.setScalar(2.6);
+    group.add(glowSprite);
+
+    let light: THREE.PointLight | null = null;
+    if (dynamicPointLights) {
+      light = new THREE.PointLight(0xff2222, 6.2, 16, 1.7);
+      light.position.set(tipPos.x, tipPos.y + 0.35, tipPos.z);
+      group.add(light);
+    }
 
     flares.push({
       position: tipPos,
       light,
+      glowSprite,
       baseIntensity: 6.2,
       phase: Math.random() * Math.PI * 2,
     });
@@ -210,18 +234,27 @@ export function buildSectorD2Arena(scene: THREE.Scene): ArenaBuildResult {
     }
 
     const flarePos = new THREE.Vector3(cx - dirX * 1.1, 0.14, cz - dirZ * 1.1);
-    const flareBulb = new THREE.Mesh(new THREE.SphereGeometry(0.08, 8, 8), mats.flareTip);
+    const flareBulb = new THREE.Mesh(new THREE.SphereGeometry(0.08, 6, 6), mats.flareTip);
     flareBulb.position.copy(flarePos);
     group.add(flareBulb);
 
-    const warningLight = new THREE.PointLight(0xff1e28, 1.4, 12, 1.8);
-    warningLight.position.set(flarePos.x, 1.4, flarePos.z);
-    group.add(warningLight);
+    const glowSprite = new THREE.Sprite(flareGlowMat.clone());
+    glowSprite.position.set(flarePos.x, 0.65, flarePos.z);
+    glowSprite.scale.setScalar(2.0);
+    group.add(glowSprite);
+
+    let warningLight: THREE.PointLight | null = null;
+    if (dynamicPointLights) {
+      warningLight = new THREE.PointLight(0xff1e28, 1.4, 12, 1.8);
+      warningLight.position.set(flarePos.x, 1.4, flarePos.z);
+      group.add(warningLight);
+    }
 
     entryAlleys.push({
       spawnPos: new THREE.Vector3(cx - dirX * 2.5, 0, cz - dirZ * 2.5),
       exitPos: new THREE.Vector3(cx + dirX * 2.5, 0, cz + dirZ * 2.5),
       warningLight,
+      glowSprite,
       flarePos,
       warningTimer: 0,
     });
@@ -327,11 +360,25 @@ export function buildSectorD2Arena(scene: THREE.Scene): ArenaBuildResult {
   addBox(-24.8, 2.0, -5.5, 4.4, 4.0, 1.2, mats.sandstoneDark);
   addBox(-15.5, 2.0, -5.5, 4.0, 4.0, 1.2, mats.sandstoneDark);
 
-  // Dim interior tunnel lights (ideal for NVG & Shotgun play)
+  // Dim interior tunnel lights / emissive amber beacons (ideal for NVG & Shotgun play)
+  const amberGlowMat = new THREE.SpriteMaterial({
+    map: glowTex,
+    color: 0xf59e0b,
+    transparent: true,
+    opacity: 0.72,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+  });
   for (const tz of [10.0, 2.0, -2.5]) {
-    const tLight = new THREE.PointLight(0xd97706, 2.2, 11.5, 1.8);
-    tLight.position.set(-20.0, 3.3, tz);
-    group.add(tLight);
+    const amberSprite = new THREE.Sprite(amberGlowMat);
+    amberSprite.position.set(-20.0, 3.6, tz);
+    amberSprite.scale.setScalar(2.8);
+    group.add(amberSprite);
+    if (dynamicPointLights) {
+      const tLight = new THREE.PointLight(0xd97706, 2.2, 11.5, 1.8);
+      tLight.position.set(-20.0, 3.3, tz);
+      group.add(tLight);
+    }
   }
 
   // B Tunnels interior cover crate

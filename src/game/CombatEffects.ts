@@ -37,10 +37,10 @@ export interface RayHitEnemy {
   isWallbang: boolean;
 }
 
-const TRACER_POOL_SIZE = 72;
-const SPARK_POOL_SIZE = 140;
-const FLASH_POOL_SIZE = 32;
-const SCORCH_POOL_SIZE = 75;
+const TRACER_POOL_SIZE = 48;
+const SPARK_POOL_SIZE = 80;
+const FLASH_POOL_SIZE = 24;
+const SCORCH_POOL_SIZE = 48;
 
 export class CombatEffects {
   private readonly scene: THREE.Scene;

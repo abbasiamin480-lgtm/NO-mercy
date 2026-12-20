@@ -8,6 +8,7 @@ export type GameMode = 'team_battle' | 'search_destroy' | 'survival' | 'battle_r
 export type SurvivalType = 'solo' | 'squad';
 export type MapId = 'ruined_city' | 'sector_d2';
 export type WeatherMode = 'dust_day' | 'night_sandstorm';
+export type DifficultyLevel = 'easy' | 'normal' | 'hard';
 
 export interface MatchConfig {
   category: TopCategory;
@@ -17,6 +18,7 @@ export interface MatchConfig {
   survivalType: SurvivalType;
   playerTeam: TeamColor;
   loadoutId: LoadoutId;
+  difficulty: DifficultyLevel;
 }
 
 export interface LoadoutSpec {

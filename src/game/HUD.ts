@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { AllyNameplateInfo } from './AlliedSquadManager';
 import {
+  DifficultyLevel,
   GameMode,
   LOADOUTS,
   LoadoutId,
@@ -73,15 +74,22 @@ export class HUD {
   private readonly nvgBarFillEl: HTMLElement;
   private readonly nvgPctEl: HTMLElement;
 
+  // Splash & Play Modal
+  private readonly splashScreenEl: HTMLElement;
+  private readonly playModalEl: HTMLElement;
+  private readonly playModalFooterEl: HTMLElement;
+
   // Pre-match setup UI
   private readonly tabMpBtn: HTMLElement;
   private readonly tabBrBtn: HTMLElement;
-  private readonly mpSessionRow: HTMLElement;
-  private readonly mpBotsBtn: HTMLElement;
-  private readonly mpLanBtn: HTMLElement;
+  private readonly tabLanBtn: HTMLElement;
   private readonly mpModeRow: HTMLElement;
   private readonly mpMapRow: HTMLElement;
   private readonly mpWeatherRow: HTMLElement;
+  private readonly mpDifficultyRow: HTMLElement;
+  private readonly diffEasyBtn: HTMLElement;
+  private readonly diffNormalBtn: HTMLElement;
+  private readonly diffHardBtn: HTMLElement;
   private readonly mpLoadoutRow: HTMLElement;
   private readonly playBtnEl: HTMLElement;
   private readonly lanNoteEl: HTMLElement;
@@ -166,6 +174,9 @@ export class HUD {
   private readonly menuMuteIconOnEl: HTMLElement;
   private readonly menuMuteIconOffEl: HTMLElement;
   private readonly menuMuteLabelEl: HTMLElement;
+  private readonly hudMuteBtn: HTMLElement;
+  private readonly hudMuteIconOnEl: HTMLElement;
+  private readonly hudMuteIconOffEl: HTMLElement;
   private readonly menuKenburnsEl: HTMLElement;
   private readonly menuEmbersCanvas: HTMLCanvasElement;
   private readonly menuEmbersCtx: CanvasRenderingContext2D | null;
@@ -255,15 +266,20 @@ export class HUD {
     survivalType: 'squad',
     playerTeam: 'green',
     loadoutId: 1,
+    difficulty: 'normal',
   };
 
   private onPreviewChange?: (config: MatchConfig) => void;
+  private onSettingsEmit?: (settings: GameSettings) => void;
 
   private currentSpread = 8;
   private hitmarkerTimer = 0;
   private damageFlashAlpha = 0;
   private bannerTimer = 0;
   private toastTimer = 0;
+  private lastStanceText = '';
+  private lastWeaponHudKey = '';
+  private lastNvgKey = '';
 
   constructor(callbacks: {
     onPlay: (config: MatchConfig) => void;
@@ -287,7 +303,11 @@ export class HUD {
     onLanStartMatch: () => void;
   }) {
     this.onPreviewChange = callbacks.onPreviewChange;
+    this.onSettingsEmit = callbacks.onSettingsChange;
     this.hudEl = this.requireEl('hud');
+    this.splashScreenEl = this.requireEl('splash-screen');
+    this.playModalEl = this.requireEl('play-modal');
+    this.playModalFooterEl = this.playModalEl.querySelector('.play-modal-footer') as HTMLElement;
     this.menuOverlayEl = this.requireEl('menu-overlay');
     this.pauseOverlayEl = this.requireEl('pause-overlay');
     this.respawnOverlayEl = this.requireEl('respawn-overlay');
@@ -302,12 +322,14 @@ export class HUD {
     // Setup controls
     this.tabMpBtn = this.requireEl('tab-mp-btn');
     this.tabBrBtn = this.requireEl('tab-br-btn');
-    this.mpSessionRow = this.requireEl('mp-session-row');
-    this.mpBotsBtn = this.requireEl('mp-bots-btn');
-    this.mpLanBtn = this.requireEl('mp-lan-btn');
+    this.tabLanBtn = this.requireEl('tab-lan-btn');
     this.mpModeRow = this.requireEl('mp-mode-row');
     this.mpMapRow = this.requireEl('mp-map-row');
     this.mpWeatherRow = this.requireEl('mp-weather-row');
+    this.mpDifficultyRow = this.requireEl('mp-difficulty-row');
+    this.diffEasyBtn = this.requireEl('diff-easy-btn');
+    this.diffNormalBtn = this.requireEl('diff-normal-btn');
+    this.diffHardBtn = this.requireEl('diff-hard-btn');
     this.mpLoadoutRow = this.requireEl('mp-loadout-row');
     this.playBtnEl = this.requireEl('play-btn');
     this.lanNoteEl = this.requireEl('lan-status-note');
@@ -396,11 +418,14 @@ export class HUD {
     this.menuMuteIconOnEl = this.requireEl('menu-mute-icon-on');
     this.menuMuteIconOffEl = this.requireEl('menu-mute-icon-off');
     this.menuMuteLabelEl = this.requireEl('menu-mute-label');
+    this.hudMuteBtn = this.requireEl('hud-music-mute-btn');
+    this.hudMuteIconOnEl = this.requireEl('hud-mute-icon-on');
+    this.hudMuteIconOffEl = this.requireEl('hud-mute-icon-off');
     this.menuKenburnsEl = this.requireEl('menu-kenburns-bg');
     this.menuEmbersCanvas = this.requireEl('menu-embers-canvas') as HTMLCanvasElement;
     this.menuEmbersCtx = this.menuEmbersCanvas.getContext('2d');
     this.initMenuEmbers();
-    void this.probeOptionalMenuBackground();
+    this.initMenuBackgroundAndSplash(callbacks.onAudioUnlockGesture);
 
     this.armorRowEl = this.requireEl('armor-row');
     this.armorValueEl = this.requireEl('armor-value');
@@ -521,19 +546,36 @@ export class HUD {
       });
     };
     attachUiSfx(this.menuOverlayEl);
+    attachUiSfx(this.playModalEl);
     attachUiSfx(this.settingsModalEl);
+    attachUiSfx(this.creditsModalEl);
     attachUiSfx(this.pauseOverlayEl);
 
     this.menuMuteBtn.addEventListener('click', () => {
-      const next: GameSettings = {
-        ...this.currentSettings,
-        musicMuted: !this.currentSettings.musicMuted,
-      };
-      this.currentSettings = next;
-      this.musicMuteToggle.checked = next.musicMuted;
-      this.syncSettingsLabels(next);
-      this.saveSettings(next);
-      callbacks.onSettingsChange(next);
+      this.toggleMusicMute();
+    });
+
+    const onHudMuteTap = (e: Event): void => {
+      e.preventDefault();
+      e.stopPropagation();
+      callbacks.onAudioUnlockGesture();
+      this.setMenuAudioUnlocked(true);
+      this.toggleMusicMute();
+      callbacks.onUiClick();
+    };
+    this.hudMuteBtn.addEventListener('touchstart', onHudMuteTap, { passive: false });
+    this.hudMuteBtn.addEventListener('pointerdown', (e) => {
+      e.stopPropagation();
+    });
+    this.hudMuteBtn.addEventListener('click', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      // Ignore synthetic click immediately after touchstart
+      if ((e as PointerEvent).pointerType === 'touch') return;
+      callbacks.onAudioUnlockGesture();
+      this.setMenuAudioUnlocked(true);
+      this.toggleMusicMute();
+      callbacks.onUiClick();
     });
 
     this.requireEl('choose-music-btn').addEventListener('click', () => {
@@ -551,15 +593,22 @@ export class HUD {
     });
 
     // Pre-match setup listeners
-    this.tabMpBtn.addEventListener('click', () => this.setCategory('multiplayer'));
-    this.tabBrBtn.addEventListener('click', () => this.setCategory('battle_royale'));
-    this.mpBotsBtn.addEventListener('click', () => {
+    this.tabMpBtn.addEventListener('click', () => {
       this.lanTabSelected = false;
-      this.syncSetupUI();
+      this.setCategory('multiplayer');
     });
-    this.mpLanBtn.addEventListener('click', () => {
+    this.tabBrBtn.addEventListener('click', () => {
+      this.lanTabSelected = false;
+      this.setCategory('battle_royale');
+    });
+    this.tabLanBtn.addEventListener('click', () => {
+      this.matchConfig.category = 'multiplayer';
+      if (this.matchConfig.mode === 'battle_royale') {
+        this.matchConfig.mode = 'team_battle';
+      }
       this.lanTabSelected = true;
       this.syncSetupUI();
+      this.onPreviewChange?.({ ...this.matchConfig });
     });
 
     try {
@@ -637,6 +686,9 @@ export class HUD {
     this.mapD2Btn.addEventListener('click', () => this.setMap('sector_d2'));
     this.weatherDayBtn.addEventListener('click', () => this.setWeather('dust_day'));
     this.weatherNightBtn.addEventListener('click', () => this.setWeather('night_sandstorm'));
+    this.diffEasyBtn.addEventListener('click', () => this.setDifficulty('easy'));
+    this.diffNormalBtn.addEventListener('click', () => this.setDifficulty('normal'));
+    this.diffHardBtn.addEventListener('click', () => this.setDifficulty('hard'));
     this.modeTeamBattleBtn.addEventListener('click', () => this.setMode('team_battle'));
     this.modeSdBtn.addEventListener('click', () => this.setMode('search_destroy'));
     this.modeSurvivalBtn.addEventListener('click', () => this.setMode('survival'));
@@ -662,6 +714,11 @@ export class HUD {
     this.syncSetupUI();
 
     // Main Menu action buttons
+    this.requireEl('home-play-open-btn').addEventListener('click', () => this.openPlayModal());
+    this.requireEl('play-modal-close-btn').addEventListener('click', () => this.closeModals());
+    this.playModalEl.addEventListener('click', (e) => {
+      if (e.target === this.playModalEl) this.closeModals();
+    });
     this.requireEl('play-btn').addEventListener('click', () => {
       this.closeModals();
       callbacks.onPlay({ ...this.matchConfig });
@@ -764,6 +821,11 @@ export class HUD {
     this.matchConfig.weather = weather;
     this.syncSetupUI();
     this.onPreviewChange?.({ ...this.matchConfig });
+  }
+
+  private setDifficulty(difficulty: DifficultyLevel): void {
+    this.matchConfig.difficulty = difficulty;
+    this.syncSetupUI();
   }
 
   private setMode(mode: GameMode): void {
@@ -894,27 +956,31 @@ export class HUD {
   }
 
   private syncSetupUI(): void {
-    const isBR = this.matchConfig.category === 'battle_royale';
-    const isLan = !isBR && this.lanTabSelected;
+    const isLan = this.lanTabSelected;
+    const isBR = !isLan && this.matchConfig.category === 'battle_royale';
+    const isMP = !isLan && !isBR;
 
-    this.tabMpBtn.classList.toggle('active', !isBR);
+    this.tabMpBtn.classList.toggle('active', isMP);
     this.tabBrBtn.classList.toggle('active', isBR);
-    this.mpSessionRow.classList.toggle('hidden', isBR);
-    this.mpBotsBtn.classList.toggle('active', !isLan);
-    this.mpLanBtn.classList.toggle('active', isLan);
+    this.tabLanBtn.classList.toggle('active', isLan);
 
     this.lanPanelEl.classList.toggle('hidden', !isLan);
     this.playBtnEl.classList.toggle('hidden', isLan);
+    this.playModalFooterEl.classList.toggle('hidden', isLan);
 
-    this.mpModeRow.classList.toggle('hidden', isBR || isLan);
-    this.mpMapRow.classList.toggle('hidden', isBR || isLan);
+    this.mpModeRow.classList.toggle('hidden', !isMP);
+    this.mpMapRow.classList.toggle('hidden', !isMP);
     this.mpWeatherRow.classList.toggle('hidden', isLan);
+    this.mpDifficultyRow.classList.toggle('hidden', isLan);
     this.mpLoadoutRow.classList.toggle('hidden', isBR);
 
     this.mapRuinedBtn.classList.toggle('active', this.matchConfig.mapId === 'ruined_city');
     this.mapD2Btn.classList.toggle('active', this.matchConfig.mapId === 'sector_d2');
     this.weatherDayBtn.classList.toggle('active', this.matchConfig.weather === 'dust_day');
     this.weatherNightBtn.classList.toggle('active', this.matchConfig.weather === 'night_sandstorm');
+    this.diffEasyBtn.classList.toggle('active', this.matchConfig.difficulty === 'easy');
+    this.diffNormalBtn.classList.toggle('active', this.matchConfig.difficulty === 'normal');
+    this.diffHardBtn.classList.toggle('active', this.matchConfig.difficulty === 'hard');
     this.minimapLabelEl.textContent = isBR
       ? 'DESERT BR'
       : this.matchConfig.mapId === 'sector_d2'
@@ -946,7 +1012,7 @@ export class HUD {
       this.menuLoadoutDesc.textContent = `${spec.primaryLabel} · P226 PISTOL · ${spec.fragCount} FRAG`;
       this.lanNoteEl.textContent = this.lanConnected
         ? 'LAN SESSION READY · 20HZ LOCAL WI-FI / HOTSPOT SYNC'
-        : 'CONNECT TO LOCAL SERVER (node lan-server/server.js) · ZERO INTERNET';
+        : 'HOST ON PHONE HOTSPOT OR JOIN LOCAL SERVER · ZERO INTERNET';
     } else {
       const spec = LOADOUTS[this.matchConfig.loadoutId];
       const utilText = spec.utilityCount > 0 ? `${spec.utilityCount} ${spec.utilityLabel}` : 'NO UTILITY';
@@ -958,14 +1024,38 @@ export class HUD {
     }
   }
 
+  private openPlayModal(): void {
+    this.settingsModalEl.classList.add('hidden');
+    this.creditsModalEl.classList.add('hidden');
+    this.playModalEl.classList.remove('hidden');
+  }
+
   private openSettings(): void {
+    this.playModalEl.classList.add('hidden');
     this.creditsModalEl.classList.add('hidden');
     this.settingsModalEl.classList.remove('hidden');
   }
 
   private openCredits(): void {
+    this.playModalEl.classList.add('hidden');
     this.settingsModalEl.classList.add('hidden');
     this.creditsModalEl.classList.remove('hidden');
+  }
+
+  public toggleMusicMute(): void {
+    const next: GameSettings = {
+      ...this.currentSettings,
+      musicMuted: !this.currentSettings.musicMuted,
+    };
+    this.currentSettings = next;
+    this.musicMuteToggle.checked = next.musicMuted;
+    this.syncSettingsLabels(next);
+    this.saveSettings(next);
+    this.onSettingsEmit?.(next);
+  }
+
+  public setTouchMode(active: boolean): void {
+    this.hudEl.classList.toggle('touch-mode', active);
   }
 
   private requireEl(id: string): HTMLElement {
@@ -1081,6 +1171,10 @@ export class HUD {
     this.menuMuteIconOnEl.classList.toggle('hidden', settings.musicMuted);
     this.menuMuteIconOffEl.classList.toggle('hidden', !settings.musicMuted);
     this.menuMuteLabelEl.textContent = settings.musicMuted ? 'MUTED' : 'MUSIC ON';
+
+    this.hudMuteBtn.classList.toggle('muted', settings.musicMuted);
+    this.hudMuteIconOnEl.classList.toggle('hidden', settings.musicMuted);
+    this.hudMuteIconOffEl.classList.toggle('hidden', !settings.musicMuted);
   }
 
   public setMusicTrackLabel(label: string): void {
@@ -1091,20 +1185,37 @@ export class HUD {
     this.menuAudioUnlockBtn.classList.toggle('unlocked', unlocked);
     this.menuAudioPillTextEl.textContent = unlocked
       ? 'AUDIO READY'
-      : 'TAP TO ENTER // AUDIO ON';
+      : 'TAP TO ENABLE AUDIO';
   }
 
-  private async probeOptionalMenuBackground(): Promise<void> {
-    try {
-      const res = await fetch('./menu-bg.png', { method: 'HEAD', cache: 'no-store' });
-      const ct = (res.headers.get('content-type') || '').toLowerCase();
-      if (res.ok && ct.startsWith('image/')) {
-        this.menuKenburnsEl.style.backgroundImage = "url('./menu-bg.png')";
-        this.menuKenburnsEl.classList.remove('hidden');
-      }
-    } catch {
-      // Optional menu-bg.png not present; live 3D arena orbit remains visible
+  private initMenuBackgroundAndSplash(onAudioUnlock: () => void): void {
+    const splashBg = this.splashScreenEl.querySelector('.splash-bg') as HTMLElement | null;
+    if (splashBg) {
+      splashBg.style.backgroundImage = "url('./images/home.png')";
     }
+    this.menuKenburnsEl.style.backgroundImage = "url('./images/home.png')";
+    this.menuKenburnsEl.classList.remove('hidden');
+
+    let dismissed = false;
+    const dismissSplash = (fromUserTap: boolean): void => {
+      if (fromUserTap) {
+        onAudioUnlock();
+        this.setMenuAudioUnlocked(true);
+      }
+      if (dismissed) return;
+      dismissed = true;
+      this.splashScreenEl.classList.add('fade-out');
+      window.setTimeout(() => {
+        this.splashScreenEl.classList.add('hidden');
+      }, 650);
+    };
+
+    this.splashScreenEl.addEventListener(
+      'pointerdown',
+      () => dismissSplash(true),
+      { passive: true }
+    );
+    window.setTimeout(() => dismissSplash(false), 1850);
   }
 
   private initMenuEmbers(): void {
@@ -1172,6 +1283,7 @@ export class HUD {
   }
 
   public closeModals(): void {
+    this.playModalEl.classList.add('hidden');
     this.settingsModalEl.classList.add('hidden');
     this.creditsModalEl.classList.add('hidden');
   }
@@ -1182,6 +1294,7 @@ export class HUD {
     this.respawnOverlayEl.classList.toggle('hidden', mode !== 'respawning');
     this.gameoverOverlayEl.classList.toggle('hidden', mode !== 'gameover');
     this.hudEl.classList.toggle('hidden', mode !== 'playing');
+    document.body.classList.toggle('in-match', mode === 'playing' || mode === 'respawning');
 
     if (mode === 'playing') {
       this.closeModals();
@@ -1286,7 +1399,11 @@ export class HUD {
   }
 
   public setStance(crouching: boolean, sprinting: boolean): void {
-    this.stanceBadgeEl.textContent = crouching ? 'CROUCH' : sprinting ? 'SPRINT' : 'STAND';
+    const next = crouching ? 'CROUCH' : sprinting ? 'SPRINT' : 'STAND';
+    if (next !== this.lastStanceText) {
+      this.lastStanceText = next;
+      this.stanceBadgeEl.textContent = next;
+    }
   }
 
   public setWeaponUI(
@@ -1301,6 +1418,10 @@ export class HUD {
     utilLabel: string,
     utilCount: number
   ): void {
+    const reloadBucket = reloading ? Math.round(reloadProgress * 50) : -1;
+    const key = `${primaryType}|${activeWeapon}|${mag}|${maxMag}|${reserve}|${reloadBucket}|${fragCount}|${utilLabel}|${utilCount}`;
+    if (key === this.lastWeaponHudKey) return;
+    this.lastWeaponHudKey = key;
     const primaryShort: Record<WeaponType, string> = {
       rifle: '[1] M4A1',
       shotgun: '[1] M870',
@@ -1355,10 +1476,15 @@ export class HUD {
   }
 
   public setNvgUI(active: boolean, battery01: number, blinding01: number): void {
-    this.nvgOverlayEl.classList.toggle('hidden', !active);
-    this.nvgFlashOverlayEl.style.opacity = active ? Math.min(0.95, blinding01).toFixed(3) : '0';
-
     const pct = Math.max(0, Math.min(100, Math.round(battery01 * 100)));
+    const flashStr = active ? Math.min(0.95, blinding01).toFixed(2) : '0';
+    const key = `${active}|${pct}|${flashStr}`;
+    if (key === this.lastNvgKey) return;
+    this.lastNvgKey = key;
+
+    this.nvgOverlayEl.classList.toggle('hidden', !active);
+    this.nvgFlashOverlayEl.style.opacity = flashStr;
+
     this.nvgBadgeEl.textContent = active ? '[N] NVG ON' : '[N] NVG OFF';
     this.nvgBadgeEl.classList.toggle('active', active);
     this.nvgBarFillEl.style.width = `${pct}%`;

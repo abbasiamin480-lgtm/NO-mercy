@@ -32,7 +32,6 @@ export class PickupManager {
     emissiveIntensity: 1.5,
     roughness: 0.25,
   });
-
   private readonly ammoBoxMat = new THREE.MeshStandardMaterial({
     color: 0x252924,
     roughness: 0.6,
@@ -44,6 +43,23 @@ export class PickupManager {
     emissiveIntensity: 0.7,
     roughness: 0.4,
   });
+  private readonly glowHaloMat = new THREE.MeshBasicMaterial({
+    color: 0xff3b3b,
+    transparent: true,
+    opacity: 0.35,
+    side: THREE.DoubleSide,
+    depthWrite: false,
+  });
+
+  // Shared geometries (zero per-drop allocations)
+  private readonly medBoxGeo = new THREE.BoxGeometry(0.46, 0.22, 0.34);
+  private readonly medPadGeo = new THREE.BoxGeometry(0.26, 0.03, 0.26);
+  private readonly medBar1Geo = new THREE.BoxGeometry(0.18, 0.038, 0.055);
+  private readonly medBar2Geo = new THREE.BoxGeometry(0.055, 0.038, 0.18);
+  private readonly ammoCrateGeo = new THREE.BoxGeometry(0.5, 0.28, 0.32);
+  private readonly ammoLidGeo = new THREE.BoxGeometry(0.52, 0.06, 0.34);
+  private readonly ammoBandGeo = new THREE.BoxGeometry(0.53, 0.04, 0.08);
+  private readonly haloRingGeo = new THREE.RingGeometry(0.28, 0.4, 14);
 
   constructor(scene: THREE.Scene) {
     this.scene = scene;
@@ -64,42 +80,35 @@ export class PickupManager {
     root.position.set(position.x, baseY, position.z);
 
     if (kind === 'medkit') {
-      const box = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.22, 0.34), this.medkitCaseMat);
-      box.castShadow = true;
+      const box = new THREE.Mesh(this.medBoxGeo, this.medkitCaseMat);
       root.add(box);
 
-      // White glowing cross pad on top
-      const pad = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.03, 0.26), this.crossWhiteMat);
+      const pad = new THREE.Mesh(this.medPadGeo, this.crossWhiteMat);
       pad.position.y = 0.12;
       root.add(pad);
 
-      // Red medical cross bars
-      const bar1 = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.038, 0.055), this.crossRedMat);
+      const bar1 = new THREE.Mesh(this.medBar1Geo, this.crossRedMat);
       bar1.position.y = 0.13;
-      const bar2 = new THREE.Mesh(new THREE.BoxGeometry(0.055, 0.038, 0.18), this.crossRedMat);
+      const bar2 = new THREE.Mesh(this.medBar2Geo, this.crossRedMat);
       bar2.position.y = 0.13;
       root.add(bar1, bar2);
-
-      const glow = new THREE.PointLight(0xff3b3b, 1.4, 4.0, 2);
-      glow.position.y = 0.35;
-      root.add(glow);
     } else {
-      const crate = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.28, 0.32), this.ammoBoxMat);
-      crate.castShadow = true;
+      const crate = new THREE.Mesh(this.ammoCrateGeo, this.ammoBoxMat);
       root.add(crate);
 
-      const lid = new THREE.Mesh(new THREE.BoxGeometry(0.52, 0.06, 0.34), this.medkitCaseMat);
+      const lid = new THREE.Mesh(this.ammoLidGeo, this.medkitCaseMat);
       lid.position.y = 0.13;
       root.add(lid);
 
-      const band = new THREE.Mesh(new THREE.BoxGeometry(0.53, 0.04, 0.08), this.ammoStripeMat);
+      const band = new THREE.Mesh(this.ammoBandGeo, this.ammoStripeMat);
       band.position.y = 0.03;
       root.add(band);
-
-      const glow = new THREE.PointLight(0xdc2626, 1.2, 3.8, 2);
-      glow.position.y = 0.32;
-      root.add(glow);
     }
+
+    const halo = new THREE.Mesh(this.haloRingGeo, this.glowHaloMat);
+    halo.rotation.x = -Math.PI / 2;
+    halo.position.y = -0.22;
+    root.add(halo);
 
     this.scene.add(root);
     this.pickups.push({
@@ -131,7 +140,6 @@ export class PickupManager {
       p.root.rotation.y += dt * 1.65;
       p.root.position.y = p.baseY + Math.sin(this.elapsed * 3.2 + i) * 0.09;
 
-      // Blink gently near expiration
       if (p.age > p.lifetime - 4) {
         p.root.visible = Math.floor(p.age * 8) % 2 === 0;
       }

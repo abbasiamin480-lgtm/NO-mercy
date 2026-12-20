@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { GLTFLoader, GLTF } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import * as SkeletonUtils from 'three/examples/jsm/utils/SkeletonUtils.js';
+import { getSharedContactShadowTexture } from './ProceduralTextures';
 
 export type TeamColor = 'red' | 'green';
 export type SoldierRole = 'rusher' | 'rifleman' | 'ally';
@@ -43,6 +44,36 @@ interface ManifestData {
 export class SoldierModelFactory {
   private static glbTemplate: GLTF | null = null;
   private static preloadAttempted = false;
+  private static readonly geoCache = new Map<string, THREE.BufferGeometry>();
+  private static contactShadowMat: THREE.MeshBasicMaterial | null = null;
+
+  private static getGeo(key: string, make: () => THREE.BufferGeometry): THREE.BufferGeometry {
+    let g = this.geoCache.get(key);
+    if (!g) {
+      g = make();
+      this.geoCache.set(key, g);
+    }
+    return g;
+  }
+
+  private static attachContactShadow(root: THREE.Group): void {
+    if (!this.contactShadowMat) {
+      this.contactShadowMat = new THREE.MeshBasicMaterial({
+        map: getSharedContactShadowTexture(),
+        transparent: true,
+        opacity: 0.72,
+        depthWrite: false,
+      });
+    }
+    const disc = new THREE.Mesh(
+      this.getGeo('contactShadow', () => new THREE.PlaneGeometry(0.95, 0.95)),
+      this.contactShadowMat
+    );
+    disc.rotation.x = -Math.PI / 2;
+    disc.position.y = 0.03;
+    disc.userData = { nonSolid: true };
+    root.add(disc);
+  }
 
   public static async preloadOptionalGLB(): Promise<void> {
     if (this.preloadAttempted) return;
@@ -79,6 +110,7 @@ export class SoldierModelFactory {
   ): SoldierRig {
     const root = new THREE.Group();
     root.userData = { entityId, team };
+    this.attachContactShadow(root);
     const cloned = SkeletonUtils.clone(gltf.scene) as THREE.Group;
     root.add(cloned);
 
@@ -187,6 +219,7 @@ export class SoldierModelFactory {
   ): SoldierRig {
     const root = new THREE.Group();
     root.userData = { entityId, team };
+    this.attachContactShadow(root);
     const hitMeshes: THREE.Object3D[] = [];
 
     const tagHit = (mesh: THREE.Mesh, zone: 'head' | 'body'): void => {
@@ -245,20 +278,29 @@ export class SoldierModelFactory {
     });
 
     // ---------------- PELVIS & BELT (0.88m - 0.98m) ----------------
-    const pelvis = new THREE.Mesh(new THREE.CylinderGeometry(0.145, 0.15, 0.14, 12), fatiguesMat);
+    const pelvis = new THREE.Mesh(
+      this.getGeo('pelvis', () => new THREE.CylinderGeometry(0.145, 0.15, 0.14, 8)),
+      fatiguesMat
+    );
     pelvis.scale.set(1.08, 1, 0.78);
     pelvis.position.set(0, 0.92, 0);
     tagHit(pelvis, 'body');
     root.add(pelvis);
 
-    const belt = new THREE.Mesh(new THREE.CylinderGeometry(0.156, 0.156, 0.06, 12), gearMat);
+    const belt = new THREE.Mesh(
+      this.getGeo('belt', () => new THREE.CylinderGeometry(0.156, 0.156, 0.06, 8)),
+      gearMat
+    );
     belt.scale.set(1.08, 1, 0.82);
     belt.position.set(0, 0.97, 0);
     tagHit(belt, 'body');
     root.add(belt);
 
     // Drop-leg holster on right thigh
-    const holster = new THREE.Mesh(new THREE.CapsuleGeometry(0.032, 0.08, 4, 8), gearMat);
+    const holster = new THREE.Mesh(
+      this.getGeo('holster', () => new THREE.CapsuleGeometry(0.032, 0.08, 3, 6)),
+      gearMat
+    );
     holster.position.set(-0.15, 0.74, 0.02);
     root.add(holster);
 
@@ -269,11 +311,17 @@ export class SoldierModelFactory {
       root.add(hip);
 
       // Hip ball joint
-      const hipJoint = new THREE.Mesh(new THREE.SphereGeometry(0.072, 10, 8), fatiguesMat);
+      const hipJoint = new THREE.Mesh(
+        this.getGeo('hipJoint', () => new THREE.SphereGeometry(0.072, 7, 6)),
+        fatiguesMat
+      );
       hip.add(hipJoint);
 
       // Muscular tapered thigh
-      const thigh = new THREE.Mesh(new THREE.CylinderGeometry(0.076, 0.058, 0.4, 10), fatiguesMat);
+      const thigh = new THREE.Mesh(
+        this.getGeo('thigh', () => new THREE.CylinderGeometry(0.076, 0.058, 0.4, 8)),
+        fatiguesMat
+      );
       thigh.position.set(0, -0.2, 0);
       tagHit(thigh, 'body');
       hip.add(thigh);
@@ -284,7 +332,7 @@ export class SoldierModelFactory {
       hip.add(knee);
 
       const kneePad = new THREE.Mesh(
-        new THREE.SphereGeometry(0.062, 10, 8, 0, Math.PI * 2, 0, Math.PI * 0.6),
+        this.getGeo('kneePad', () => new THREE.SphereGeometry(0.062, 7, 6, 0, Math.PI * 2, 0, Math.PI * 0.6)),
         gearMat
       );
       kneePad.rotation.x = Math.PI / 2;
@@ -293,17 +341,26 @@ export class SoldierModelFactory {
       knee.add(kneePad);
 
       // Shin / calf
-      const shin = new THREE.Mesh(new THREE.CylinderGeometry(0.056, 0.044, 0.36, 10), fatiguesMat);
+      const shin = new THREE.Mesh(
+        this.getGeo('shin', () => new THREE.CylinderGeometry(0.056, 0.044, 0.36, 8)),
+        fatiguesMat
+      );
       shin.position.set(0, -0.18, 0);
       tagHit(shin, 'body');
       knee.add(shin);
 
       // Tactical combat boot
-      const bootShaft = new THREE.Mesh(new THREE.CylinderGeometry(0.048, 0.046, 0.12, 10), gearMat);
+      const bootShaft = new THREE.Mesh(
+        this.getGeo('bootShaft', () => new THREE.CylinderGeometry(0.048, 0.046, 0.12, 8)),
+        gearMat
+      );
       bootShaft.position.set(0, -0.37, 0);
       knee.add(bootShaft);
 
-      const bootFoot = new THREE.Mesh(new THREE.CapsuleGeometry(0.042, 0.12, 4, 8), gearMat);
+      const bootFoot = new THREE.Mesh(
+        this.getGeo('bootFoot', () => new THREE.CapsuleGeometry(0.042, 0.12, 3, 6)),
+        gearMat
+      );
       bootFoot.rotation.x = Math.PI / 2;
       bootFoot.scale.set(1.05, 1, 0.72);
       bootFoot.position.set(0, -0.44, 0.05);
@@ -321,43 +378,55 @@ export class SoldierModelFactory {
     upperBodyPivot.position.set(0, 0.96, 0);
     root.add(upperBodyPivot);
 
-    // Anatomical Lathe Torso profile (waist -> ribcage -> collar)
-    const torsoProfile = [
-      new THREE.Vector2(0.01, 0.0),
-      new THREE.Vector2(0.145, 0.02),
-      new THREE.Vector2(0.138, 0.13),
-      new THREE.Vector2(0.175, 0.30),
-      new THREE.Vector2(0.185, 0.41),
-      new THREE.Vector2(0.13, 0.48),
-      new THREE.Vector2(0.06, 0.51),
-    ];
-    const torsoGeo = new THREE.LatheGeometry(torsoProfile, 14);
+    // Anatomical Lathe Torso profile (cached)
+    const torsoGeo = this.getGeo('torso', () => {
+      const torsoProfile = [
+        new THREE.Vector2(0.01, 0.0),
+        new THREE.Vector2(0.145, 0.02),
+        new THREE.Vector2(0.138, 0.13),
+        new THREE.Vector2(0.175, 0.30),
+        new THREE.Vector2(0.185, 0.41),
+        new THREE.Vector2(0.13, 0.48),
+        new THREE.Vector2(0.06, 0.51),
+      ];
+      return new THREE.LatheGeometry(torsoProfile, 10);
+    });
     const torsoMesh = new THREE.Mesh(torsoGeo, fatiguesMat);
     torsoMesh.scale.set(1.05, 1, 0.68);
     tagHit(torsoMesh, 'body');
     upperBodyPivot.add(torsoMesh);
 
-    // Plate Carrier Tactical Vest (sculpted front/back + shoulder straps)
-    const vestMain = new THREE.Mesh(new THREE.CylinderGeometry(0.185, 0.16, 0.35, 12), armorMat);
+    // Plate Carrier Tactical Vest
+    const vestMain = new THREE.Mesh(
+      this.getGeo('vestMain', () => new THREE.CylinderGeometry(0.185, 0.16, 0.35, 9)),
+      armorMat
+    );
     vestMain.scale.set(1.06, 1, 0.76);
     vestMain.position.set(0, 0.29, 0.005);
     tagHit(vestMain, 'body');
     upperBodyPivot.add(vestMain);
 
     // Front mag pouches
+    const pouchGeo = this.getGeo('pouch', () => new THREE.CapsuleGeometry(0.026, 0.075, 3, 5));
     for (const px of [-0.075, 0, 0.075]) {
-      const pouch = new THREE.Mesh(new THREE.CapsuleGeometry(0.026, 0.075, 4, 6), gearMat);
+      const pouch = new THREE.Mesh(pouchGeo, gearMat);
       pouch.position.set(px, 0.19, 0.135);
       upperBodyPivot.add(pouch);
     }
 
-    // Team Chest Patch (visible RED or GREEN tactical patch on upper chest)
-    const chestPatch = new THREE.Mesh(new THREE.BoxGeometry(0.095, 0.045, 0.016), teamBandMat);
+    // Team Chest Patch
+    const chestPatch = new THREE.Mesh(
+      this.getGeo('chestPatch', () => new THREE.BoxGeometry(0.095, 0.045, 0.016)),
+      teamBandMat
+    );
     chestPatch.position.set(0, 0.37, 0.136);
     upperBodyPivot.add(chestPatch);
 
-    // Tactical Backpack on back
-    const pack = new THREE.Mesh(new THREE.CapsuleGeometry(0.105, 0.18, 6, 10), gearMat);
+    // Tactical Backpack
+    const pack = new THREE.Mesh(
+      this.getGeo('pack', () => new THREE.CapsuleGeometry(0.105, 0.18, 4, 7)),
+      gearMat
+    );
     pack.scale.set(1.15, 1, 0.65);
     pack.position.set(0, 0.28, -0.155);
     tagHit(pack, 'body');
@@ -365,11 +434,12 @@ export class SoldierModelFactory {
 
     // Heavy ballistic collar / shoulder pads for rifleman & ally
     if (role !== 'rusher') {
+      const pauldronGeo = this.getGeo(
+        'pauldron',
+        () => new THREE.SphereGeometry(0.088, 7, 6, 0, Math.PI * 2, 0, Math.PI * 0.55)
+      );
       for (const sx of [-0.21, 0.21]) {
-        const pauldron = new THREE.Mesh(
-          new THREE.SphereGeometry(0.088, 10, 8, 0, Math.PI * 2, 0, Math.PI * 0.55),
-          armorMat
-        );
+        const pauldron = new THREE.Mesh(pauldronGeo, armorMat);
         pauldron.rotation.z = sx > 0 ? -0.45 : 0.45;
         pauldron.position.set(sx, 0.43, 0);
         tagHit(pauldron, 'body');
@@ -382,22 +452,25 @@ export class SoldierModelFactory {
     headGroup.position.set(0, 0.51, 0);
     upperBodyPivot.add(headGroup);
 
-    // Neck
-    const neck = new THREE.Mesh(new THREE.CylinderGeometry(0.052, 0.058, 0.09, 10), gearMat);
+    const neck = new THREE.Mesh(
+      this.getGeo('neck', () => new THREE.CylinderGeometry(0.052, 0.058, 0.09, 7)),
+      gearMat
+    );
     neck.position.set(0, 0.04, 0);
     tagHit(neck, 'head');
     headGroup.add(neck);
 
-    // Anatomical Cranium & Lower Face Balaclava
-    const cranium = new THREE.Mesh(new THREE.SphereGeometry(0.105, 14, 12), gearMat);
+    const cranium = new THREE.Mesh(
+      this.getGeo('cranium', () => new THREE.SphereGeometry(0.105, 9, 8)),
+      gearMat
+    );
     cranium.scale.set(0.92, 1.08, 1.02);
     cranium.position.set(0, 0.17, 0.005);
     tagHit(cranium, 'head');
     headGroup.add(cranium);
 
-    // Curved Ballistic FAST Helmet Dome
     const helmetDome = new THREE.Mesh(
-      new THREE.SphereGeometry(0.122, 16, 12, 0, Math.PI * 2, 0, Math.PI * 0.58),
+      this.getGeo('helmetDome', () => new THREE.SphereGeometry(0.122, 10, 8, 0, Math.PI * 2, 0, Math.PI * 0.58)),
       armorMat
     );
     helmetDome.scale.set(0.98, 1.04, 1.08);
@@ -406,22 +479,24 @@ export class SoldierModelFactory {
     tagHit(helmetDome, 'head');
     headGroup.add(helmetDome);
 
-    // Helmet Side Team Patches (RED or GREEN)
+    const hPatchGeo = this.getGeo('hPatch', () => new THREE.BoxGeometry(0.014, 0.036, 0.058));
     for (const hx of [-0.116, 0.116]) {
-      const hPatch = new THREE.Mesh(new THREE.BoxGeometry(0.014, 0.036, 0.058), teamBandMat);
+      const hPatch = new THREE.Mesh(hPatchGeo, teamBandMat);
       hPatch.position.set(hx, 0.21, -0.01);
       headGroup.add(hPatch);
     }
 
-    // NVG Shroud Mount on Helmet Forehead
-    const shroud = new THREE.Mesh(new THREE.BoxGeometry(0.046, 0.044, 0.025), gearMat);
+    const shroud = new THREE.Mesh(
+      this.getGeo('shroud', () => new THREE.BoxGeometry(0.046, 0.044, 0.025)),
+      gearMat
+    );
     shroud.position.set(0, 0.245, 0.118);
     headGroup.add(shroud);
 
-    // Glowing Visor / Tactical Goggles
     if (role === 'rusher') {
+      const goggleGeo = this.getGeo('goggle', () => new THREE.CylinderGeometry(0.028, 0.028, 0.065, 7));
       for (const gx of [-0.042, 0.042]) {
-        const goggle = new THREE.Mesh(new THREE.CylinderGeometry(0.028, 0.028, 0.065, 10), visorMat);
+        const goggle = new THREE.Mesh(goggleGeo, visorMat);
         goggle.rotation.x = Math.PI / 2;
         goggle.position.set(gx, 0.19, 0.11);
         tagHit(goggle, 'head');
@@ -429,7 +504,7 @@ export class SoldierModelFactory {
       }
     } else {
       const visor = new THREE.Mesh(
-        new THREE.CylinderGeometry(0.106, 0.106, 0.046, 14, 1, false, -0.75, 1.5),
+        this.getGeo('visor', () => new THREE.CylinderGeometry(0.106, 0.106, 0.046, 9, 1, false, -0.75, 1.5)),
         visorMat
       );
       visor.position.set(0, 0.185, 0.022);
@@ -446,41 +521,33 @@ export class SoldierModelFactory {
     rightArmPivot.position.set(0.22, 0.41, 0);
     upperBodyPivot.add(rightArmPivot);
 
+    const shoulderGeo = this.getGeo('shoulder', () => new THREE.SphereGeometry(0.066, 7, 6));
+    const upperArmGeo = this.getGeo('upperArm', () => new THREE.CylinderGeometry(0.052, 0.045, 0.26, 7));
+    const armbandGeo = this.getGeo('armband', () => new THREE.CylinderGeometry(0.054, 0.052, 0.082, 8));
+    const forearmGeo = this.getGeo('forearm', () => new THREE.CylinderGeometry(0.043, 0.036, 0.25, 7));
+    const handGeo = this.getGeo('hand', () => new THREE.SphereGeometry(0.038, 6, 6));
+
     const buildArm = (pivot: THREE.Group, isRight: boolean): void => {
-      // Rounded angled shoulder joint
-      const shoulder = new THREE.Mesh(new THREE.SphereGeometry(0.066, 10, 8), fatiguesMat);
+      const shoulder = new THREE.Mesh(shoulderGeo, fatiguesMat);
       pivot.add(shoulder);
 
-      // Upper arm
-      const upperArm = new THREE.Mesh(
-        new THREE.CylinderGeometry(0.052, 0.045, 0.26, 10),
-        fatiguesMat
-      );
+      const upperArm = new THREE.Mesh(upperArmGeo, fatiguesMat);
       upperArm.position.set(0, -0.13, 0);
       tagHit(upperArm, 'body');
       pivot.add(upperArm);
 
-      // VISIBLE TEAM ARMBAND ON BOTH UPPER ARMS
-      const armband = new THREE.Mesh(
-        new THREE.CylinderGeometry(0.054, 0.052, 0.082, 12),
-        teamBandMat
-      );
+      const armband = new THREE.Mesh(armbandGeo, teamBandMat);
       armband.position.set(0, -0.115, 0);
       tagHit(armband, 'body');
       pivot.add(armband);
 
-      // Forearm bent forward toward weapon
-      const forearm = new THREE.Mesh(
-        new THREE.CylinderGeometry(0.043, 0.036, 0.25, 10),
-        fatiguesMat
-      );
+      const forearm = new THREE.Mesh(forearmGeo, fatiguesMat);
       forearm.rotation.x = isRight ? -0.95 : -1.15;
       forearm.position.set(isRight ? -0.04 : 0.09, -0.28, 0.11);
       tagHit(forearm, 'body');
       pivot.add(forearm);
 
-      // Gloved hand
-      const hand = new THREE.Mesh(new THREE.SphereGeometry(0.038, 8, 8), gearMat);
+      const hand = new THREE.Mesh(handGeo, gearMat);
       hand.position.set(isRight ? -0.07 : 0.16, -0.34, 0.24);
       pivot.add(hand);
     };
@@ -494,23 +561,33 @@ export class SoldierModelFactory {
     upperBodyPivot.add(weaponGroup);
 
     const gunLen = role === 'rusher' ? 0.56 : 0.72;
-    const gunReceiver = new THREE.Mesh(new THREE.BoxGeometry(0.052, 0.085, 0.34), gunMat);
+    const gunReceiver = new THREE.Mesh(
+      this.getGeo('gunReceiver', () => new THREE.BoxGeometry(0.052, 0.085, 0.34)),
+      gunMat
+    );
     weaponGroup.add(gunReceiver);
 
+    const barrelKey = role === 'rusher' ? 'gunBarrelShort' : 'gunBarrelLong';
     const gunBarrel = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.014, 0.016, gunLen * 0.55, 8),
+      this.getGeo(barrelKey, () => new THREE.CylinderGeometry(0.014, 0.016, gunLen * 0.55, 6)),
       gunMat
     );
     gunBarrel.rotation.x = Math.PI / 2;
     gunBarrel.position.set(0, 0.015, gunLen * 0.45);
     weaponGroup.add(gunBarrel);
 
-    const gunMag = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.13, 0.05), gunMat);
+    const gunMag = new THREE.Mesh(
+      this.getGeo('gunMag', () => new THREE.BoxGeometry(0.03, 0.13, 0.05)),
+      gunMat
+    );
     gunMag.position.set(0, -0.09, 0.05);
     gunMag.rotation.x = 0.18;
     weaponGroup.add(gunMag);
 
-    const gunStock = new THREE.Mesh(new THREE.BoxGeometry(0.042, 0.09, 0.22), gearMat);
+    const gunStock = new THREE.Mesh(
+      this.getGeo('gunStock', () => new THREE.BoxGeometry(0.042, 0.09, 0.22)),
+      gearMat
+    );
     gunStock.position.set(0, -0.01, -0.22);
     weaponGroup.add(gunStock);
 
@@ -593,9 +670,12 @@ export class SoldierModelFactory {
   }
 
   private static createIrLaserMesh(team: TeamColor): THREE.Mesh {
-    const geo = new THREE.CylinderGeometry(0.004, 0.004, 1, 6);
-    geo.rotateX(Math.PI / 2);
-    geo.translate(0, 0, 0.5);
+    const geo = this.getGeo('irLaser', () => {
+      const g = new THREE.CylinderGeometry(0.004, 0.004, 1, 5);
+      g.rotateX(Math.PI / 2);
+      g.translate(0, 0, 0.5);
+      return g;
+    });
     const mat = new THREE.MeshBasicMaterial({
       color: team === 'red' ? 0xff3b47 : 0x4ade80,
       transparent: true,

@@ -800,3 +800,37 @@ function createBombsiteDecalMaterial(letter: 'A' | 'B'): THREE.MeshStandardMater
   });
 }
 
+let cachedGlowTexture: THREE.CanvasTexture | null = null;
+export function getSharedGlowTexture(): THREE.CanvasTexture {
+  if (cachedGlowTexture) return cachedGlowTexture;
+  const size = 64;
+  const [canvas, ctx] = makeCanvas(size, size);
+  const grad = ctx.createRadialGradient(size / 2, size / 2, 1, size / 2, size / 2, size / 2);
+  grad.addColorStop(0, 'rgba(255, 255, 255, 1)');
+  grad.addColorStop(0.28, 'rgba(255, 255, 255, 0.72)');
+  grad.addColorStop(0.65, 'rgba(255, 255, 255, 0.18)');
+  grad.addColorStop(1, 'rgba(255, 255, 255, 0)');
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, size, size);
+  cachedGlowTexture = new THREE.CanvasTexture(canvas);
+  cachedGlowTexture.colorSpace = THREE.SRGBColorSpace;
+  return cachedGlowTexture;
+}
+
+let cachedShadowTexture: THREE.CanvasTexture | null = null;
+export function getSharedContactShadowTexture(): THREE.CanvasTexture {
+  if (cachedShadowTexture) return cachedShadowTexture;
+  const size = 64;
+  const [canvas, ctx] = makeCanvas(size, size);
+  const grad = ctx.createRadialGradient(size / 2, size / 2, 4, size / 2, size / 2, size / 2);
+  grad.addColorStop(0, 'rgba(0, 0, 0, 0.52)');
+  grad.addColorStop(0.55, 'rgba(0, 0, 0, 0.24)');
+  grad.addColorStop(1, 'rgba(0, 0, 0, 0)');
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, size, size);
+  cachedShadowTexture = new THREE.CanvasTexture(canvas);
+  cachedShadowTexture.colorSpace = THREE.SRGBColorSpace;
+  return cachedShadowTexture;
+}
+
+

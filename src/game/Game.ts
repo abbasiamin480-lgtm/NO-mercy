@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { AlliedSquadManager } from './AlliedSquadManager';
+import { AlliedSquadManager, AllyNameplateInfo } from './AlliedSquadManager';
 import { ArenaBuildResult, buildUrbanRuinsArena, FlareSource } from './ArenaMap';
 import { Atmosphere } from './Atmosphere';
 import { AudioEngine } from './AudioEngine';
@@ -27,7 +27,7 @@ import { buildSectorD2Arena } from './SectorD2Map';
 import { SoldierModelFactory, TeamColor } from './SoldierModel';
 import { pickSafeSpawnPoint } from './TacticalCover';
 import { ThrowableManager } from './ThrowableManager';
-import { TouchControls } from './TouchControls';
+import { isLikelyTouchDevice, TouchControls } from './TouchControls';
 import { WeaponModel, WeaponType } from './WeaponModel';
 
 interface WeaponAmmoState {
@@ -117,7 +117,15 @@ export class Game {
   private readonly assistDirScratch = new THREE.Vector3();
   private readonly assistTargetPos = new THREE.Vector3();
   private readonly allyPosScratch: THREE.Vector3[] = [];
+  private readonly allyPlatesScratch: AllyNameplateInfo[] = [];
+  private readonly spectateTargetsScratch: {
+    id: number;
+    name: string;
+    position: THREE.Vector3;
+    yaw: number;
+  }[] = [];
   private readonly combinedAssistScratch: THREE.Object3D[] = [];
+  private nameplateTimer = 0;
   private readonly throwOriginScratch = new THREE.Vector3();
   private readonly throwDirScratch = new THREE.Vector3();
   private readonly throwRightScratch = new THREE.Vector3();
@@ -138,6 +146,7 @@ export class Game {
     survivalType: 'squad',
     playerTeam: 'green',
     loadoutId: 1,
+    difficulty: 'normal',
   };
   private loadedSceneKey: string = 'sector_d2';
   private selectedLoadoutId: LoadoutId = 1;
@@ -277,17 +286,22 @@ export class Game {
   constructor(container: HTMLElement) {
     void SoldierModelFactory.preloadOptionalGLB();
 
-    this.renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    const isTouch = isLikelyTouchDevice();
+    this.renderer = new THREE.WebGLRenderer({
+      antialias: !isTouch,
+      powerPreference: 'high-performance',
+    });
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, isTouch ? 1.2 : 1.75));
     this.renderer.setSize(window.innerWidth, window.innerHeight);
-    this.renderer.shadowMap.enabled = true;
+    this.renderer.shadowMap.enabled = !isTouch;
+    this.renderer.shadowMap.autoUpdate = !isTouch;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.05;
     container.appendChild(this.renderer.domElement);
 
     this.scene = new THREE.Scene();
-    this.camera = new THREE.PerspectiveCamera(75, window.innerWidth / window.innerHeight, 0.05, 180);
+    this.camera = new THREE.PerspectiveCamera(75, window.innerWidth / window.innerHeight, 0.05, isTouch ? 84 : 135);
     this.scene.add(this.camera);
 
     // Build C4 Mesh for S&D
@@ -301,8 +315,10 @@ export class Game {
     this.c4Group.visible = false;
     this.scene.add(this.c4Group);
 
-    // Initial Arena
-    this.currentArena = buildSectorD2Arena(this.scene);
+    // Initial Arena (no heavy mobile PointLights unless desktop HIGH)
+    this.currentArena = buildSectorD2Arena(this.scene, {
+      dynamicPointLights: !isTouch && this.settings.quality === 'high',
+    });
     this.shootableMeshes = this.currentArena.shootableMeshes;
     this.groundFlares = this.currentArena.flares;
     this.spawnPoint = this.currentArena.spawnPoint;
@@ -371,6 +387,7 @@ export class Game {
           survivalType: 'squad',
           playerTeam: me ? me.team : this.matchConfig.playerTeam,
           loadoutId: this.hud.getSelectedLoadoutId(),
+          difficulty: 'normal',
         };
         this.selectedLoadoutId = this.matchConfig.loadoutId;
         this.ensureMapAndWeather(this.matchConfig.mapId, this.matchConfig.weather);
@@ -690,6 +707,22 @@ export class Game {
           });
         },
         isSmokeBlocked,
+        onBotScavenge: (botPos, needsWeapon, needsArmor, needsMedkit) => {
+          const kind = this.brLoot.tryBotScavenge(botPos, needsWeapon, needsArmor, needsMedkit);
+          if (!kind) return null;
+          if (kind === 'armor') return 'armor';
+          if (kind === 'medkit') return 'medkit';
+          return 'weapon';
+        },
+        onBotClaimAirdrop: (botPos, botName, botTeam) => {
+          const crate = this.brAirdrop.getNearestLandedCrate(botPos);
+          if (!crate || crate.distanceSq > 3.8 * 3.8) return false;
+          const reward = this.brAirdrop.openAirdrop(crate.id);
+          if (!reward) return false;
+          const tag = botTeam === this.matchConfig.playerTeam ? 'ALLY' : 'HOSTILE';
+          this.hud.showWaveBanner(`${tag} ${botName} CLAIMED AIRDROP`, 2.6);
+          return true;
+        },
       }
     );
 
@@ -786,7 +819,12 @@ export class Game {
     });
 
     this.touchControls = new TouchControls({
-      onFirstTouch: () => this.audio.unlock(),
+      onFirstTouch: () => {
+        this.audio.unlock();
+        this.music.unlockFromGesture();
+        this.hud.setMenuAudioUnlocked(true);
+        this.hud.setTouchMode(true);
+      },
       onMove: (moveRight, moveForward, autoSprint) => {
         this.player.setTouchMove(moveRight, moveForward, autoSprint);
       },
@@ -881,6 +919,7 @@ export class Game {
     });
 
     this.applySettings(this.settings);
+    this.hud.setTouchMode(this.touchControls.isTouchActive());
     void this.music.probeDefaultTrack();
     this.hud.setMusicTrackLabel(this.music.getTrackLabel());
     this.hud.setScreenMode('menu');
@@ -888,25 +927,52 @@ export class Game {
     this.loop(performance.now());
   }
 
+  private disposeObjectTree(root: THREE.Object3D): void {
+    const disposedGeos = new Set<THREE.BufferGeometry>();
+    const disposedMats = new Set<THREE.Material>();
+    root.traverse((obj) => {
+      const mesh = obj as THREE.Mesh;
+      if (mesh.geometry && !disposedGeos.has(mesh.geometry)) {
+        disposedGeos.add(mesh.geometry);
+        mesh.geometry.dispose();
+      }
+      const mat = mesh.material;
+      if (Array.isArray(mat)) {
+        for (const m of mat) {
+          if (m && !disposedMats.has(m)) {
+            disposedMats.add(m);
+            m.dispose();
+          }
+        }
+      } else if (mat && !disposedMats.has(mat)) {
+        disposedMats.add(mat);
+        mat.dispose();
+      }
+    });
+  }
+
   private ensureMapAndWeather(sceneKey: MapId | 'br_desert', weather: WeatherMode): void {
     if (this.loadedSceneKey !== sceneKey) {
       this.scene.remove(this.currentArena.group);
+      this.disposeObjectTree(this.currentArena.group);
       this.scene.remove(this.currentArena.lights.hemi);
       this.scene.remove(this.currentArena.lights.dir);
       this.scene.remove(this.currentArena.lights.rim);
+      this.currentArena.lights.dir.shadow.map?.dispose();
 
+      const dynamicPointLights = this.currentQuality === 'high' && !isLikelyTouchDevice();
       this.loadedSceneKey = sceneKey;
       if (sceneKey === 'br_desert') {
-        const brRes = buildDesertBRArena(this.scene);
+        const brRes = buildDesertBRArena(this.scene, { dynamicPointLights });
         this.currentArena = brRes;
         this.brLootPoints = brRes.lootPoints;
         this.brPois = brRes.pois;
       } else if (sceneKey === 'sector_d2') {
-        this.currentArena = buildSectorD2Arena(this.scene);
+        this.currentArena = buildSectorD2Arena(this.scene, { dynamicPointLights });
         this.brLootPoints = [];
         this.brPois = [];
       } else {
-        this.currentArena = buildUrbanRuinsArena(this.scene);
+        this.currentArena = buildUrbanRuinsArena(this.scene, { dynamicPointLights });
         this.brLootPoints = [];
         this.brPois = [];
       }
@@ -1013,15 +1079,19 @@ export class Game {
 
   private applyQualityPreset(quality: GraphicsQuality): void {
     this.currentQuality = quality;
-    const dprCap = quality === 'low' ? 1.0 : quality === 'medium' ? 1.25 : 1.75;
+    const isTouch = isLikelyTouchDevice();
+    const dprCap =
+      quality === 'low' ? 1.0 : quality === 'medium' ? (isTouch ? 1.2 : 1.25) : isTouch ? 1.5 : 1.75;
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, dprCap));
 
-    const shadowsOn = quality !== 'low';
+    // Disable real-time shadowMap by default on mobile (LOW & MEDIUM use baked blob shadows)
+    const shadowsOn = isTouch ? quality === 'high' : quality !== 'low';
     this.renderer.shadowMap.enabled = shadowsOn;
+    this.renderer.shadowMap.autoUpdate = shadowsOn;
     const dirLight = this.currentArena.lights.dir;
     dirLight.castShadow = shadowsOn;
     if (shadowsOn) {
-      const shadowSize = quality === 'medium' ? 1024 : 2048;
+      const shadowSize = quality === 'medium' ? 1024 : isTouch ? 1024 : 2048;
       if (dirLight.shadow.mapSize.x !== shadowSize) {
         dirLight.shadow.mapSize.set(shadowSize, shadowSize);
         dirLight.shadow.map?.dispose();
@@ -1029,7 +1099,19 @@ export class Game {
       }
     }
 
-    const farDist = quality === 'low' ? 95 : quality === 'medium' ? 135 : 180;
+    const isBR = this.loadedSceneKey === 'br_desert';
+    const farDist =
+      quality === 'low'
+        ? isBR
+          ? 88
+          : 66
+        : quality === 'medium'
+          ? isBR
+            ? 112
+            : 84
+          : isBR
+            ? 148
+            : 118;
     if (this.camera.far !== farDist) {
       this.camera.far = farDist;
       this.camera.updateProjectionMatrix();
@@ -1040,8 +1122,8 @@ export class Game {
       this.scene.fog.density = this.normalFogDensity;
     }
 
-    const pScale = quality === 'low' ? 0.35 : quality === 'medium' ? 0.65 : 1.0;
-    this.atmosphere.setQualityMode(pScale, shadowsOn, quality === 'medium' ? 512 : 1024);
+    const pScale = quality === 'low' ? 0.3 : quality === 'medium' ? 0.55 : 1.0;
+    this.atmosphere.setQualityMode(pScale, shadowsOn && !isTouch, quality === 'medium' ? 512 : 1024);
     this.combatEffects.setParticleScale(pScale);
     this.throwables.setParticleScale(pScale);
   }
@@ -1050,7 +1132,9 @@ export class Game {
     this.audio.unlock();
     this.audio.setBackgroundPaused(false);
     this.music.unlockFromGesture();
-    this.music.setTargetActive(false);
+    this.music.setTargetActive(true);
+    this.hud.setMenuAudioUnlocked(true);
+    this.hud.setTouchMode(this.touchControls.isTouchActive());
     void requestKeepScreenAwake();
     if (this.touchControls.isTouchActive()) {
       try {
@@ -1134,6 +1218,8 @@ export class Game {
     this.hud.setBRWarmup(false, 0);
     this.enemyManager.reset();
     this.alliedSquad.reset();
+    this.enemyManager.setDifficulty(this.matchConfig.difficulty);
+    this.brManager.setDifficulty(this.matchConfig.difficulty);
 
     this.weaponDmgMult.rifle = 1;
     this.weaponDmgMult.shotgun = 1;
@@ -1401,6 +1487,8 @@ export class Game {
     void releaseScreenWakeLock();
     this.enemyManager.reset();
     this.alliedSquad.reset();
+    this.enemyManager.setDifficulty(this.matchConfig.difficulty);
+    this.brManager.setDifficulty(this.matchConfig.difficulty);
     this.brManager.reset();
     this.brLoot.clear();
     this.brAirdrop.reset();
@@ -1422,6 +1510,15 @@ export class Game {
   }
 
   private bindEvents(): void {
+    const unlockAllAudio = (): void => {
+      this.audio.unlock();
+      this.music.unlockFromGesture();
+      this.hud.setMenuAudioUnlocked(true);
+    };
+    window.addEventListener('pointerdown', unlockAllAudio, { capture: true, once: true, passive: true });
+    window.addEventListener('touchstart', unlockAllAudio, { capture: true, once: true, passive: true });
+    window.addEventListener('keydown', unlockAllAudio, { capture: true, once: true });
+
     window.addEventListener('resize', this.onResize);
     document.addEventListener('pointerlockchange', this.onPointerLockChange);
     document.addEventListener('visibilitychange', this.onVisibilityChange);
@@ -1575,7 +1672,9 @@ export class Game {
 
     this.player.handleKeyDown(e.code);
 
-    if (e.code === 'KeyE') {
+    if (e.code === 'KeyM') {
+      this.hud.toggleMusicMute();
+    } else if (e.code === 'KeyE') {
       this.keyEHeld = true;
     } else if (e.code === 'KeyR') {
       this.tryReload();
@@ -2664,11 +2763,11 @@ export class Game {
         },
         (kind, label) => {
           if (kind === 'armor') {
-            this.armor = Math.min(100, this.armor + 50);
+            this.armor = Math.min(100, this.armor + 40);
             this.hud.setArmor(this.armor, true);
             this.audio.playArmorEquip();
           } else if (kind === 'medkit') {
-            this.hp = Math.min(100, this.hp + 35);
+            this.hp = Math.min(100, this.hp + 30);
             this.hud.setHP(this.hp);
             this.audio.playPickup('medkit');
           } else if (kind === 'nvg_battery') {
@@ -2736,9 +2835,17 @@ export class Game {
           hp: 0,
         });
       }
-      const specTargets = this.lanMatchActive
-        ? [...this.alliedSquad.getSpectateTargets(), ...this.remotePlayers.getSpectateTargets(this.matchConfig.playerTeam)]
-        : this.alliedSquad.getSpectateTargets();
+      let specTargets: { id: number; name: string; position: THREE.Vector3; yaw: number }[];
+      if (this.lanMatchActive) {
+        this.spectateTargetsScratch.length = 0;
+        const localAllies = this.alliedSquad.getSpectateTargets();
+        for (let i = 0; i < localAllies.length; i++) this.spectateTargetsScratch.push(localAllies[i]);
+        const remoteAllies = this.remotePlayers.getSpectateTargets(this.matchConfig.playerTeam);
+        for (let i = 0; i < remoteAllies.length; i++) this.spectateTargetsScratch.push(remoteAllies[i]);
+        specTargets = this.spectateTargetsScratch;
+      } else {
+        specTargets = this.alliedSquad.getSpectateTargets();
+      }
       this.updateSpectateCamera(specTargets);
       this.renderer.render(this.scene, this.camera);
       return;
@@ -2849,16 +2956,24 @@ export class Game {
     this.hud.setStance(moveState.crouching, moveState.sprinting);
     this.hud.setSniperScope(this.weapon.isSniperScoped(), steadyHeld, this.weapon.getAdsProgress());
 
-    const plates =
-      this.matchConfig.mode === 'battle_royale'
-        ? this.brManager.getAllyNameplates()
-        : this.lanMatchActive
-          ? [
-              ...this.alliedSquad.getNameplates(),
-              ...this.remotePlayers.getAllyNameplates(this.matchConfig.playerTeam),
-            ]
-          : this.alliedSquad.getNameplates();
-    this.hud.updateAllyNameplates(this.camera, plates);
+    this.nameplateTimer += dt;
+    if (this.nameplateTimer >= 0.05) {
+      this.nameplateTimer = 0;
+      let plates: AllyNameplateInfo[];
+      if (this.matchConfig.mode === 'battle_royale') {
+        plates = this.brManager.getAllyNameplates();
+      } else if (this.lanMatchActive) {
+        this.allyPlatesScratch.length = 0;
+        const localPlates = this.alliedSquad.getNameplates();
+        for (let i = 0; i < localPlates.length; i++) this.allyPlatesScratch.push(localPlates[i]);
+        const remotePlates = this.remotePlayers.getAllyNameplates(this.matchConfig.playerTeam);
+        for (let i = 0; i < remotePlates.length; i++) this.allyPlatesScratch.push(remotePlates[i]);
+        plates = this.allyPlatesScratch;
+      } else {
+        plates = this.alliedSquad.getNameplates();
+      }
+      this.hud.updateAllyNameplates(this.camera, plates);
+    }
 
     let allyPositions: THREE.Vector3[];
     if (this.matchConfig.mode === 'battle_royale') {

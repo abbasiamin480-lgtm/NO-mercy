@@ -42,7 +42,7 @@ export class BRAirdropManager {
   private readonly smokeTexture: THREE.CanvasTexture;
 
   private nextId = 1;
-  private spawnTimer = 22; // First tactical airdrop ~22s after ground phase starts
+  private spawnTimer = 36; // First tactical airdrop ~36s after ground phase starts
   private elapsed = 0;
 
   private readonly onIncomingCallback?: () => void;
@@ -105,7 +105,7 @@ export class BRAirdropManager {
       s.active = false;
       s.sprite.visible = false;
     }
-    this.spawnTimer = 22;
+    this.spawnTimer = 36;
     this.elapsed = 0;
   }
 
@@ -161,6 +161,21 @@ export class BRAirdropManager {
     return null;
   }
 
+  public getNearestLandedCrate(pos: THREE.Vector3): { id: number; position: THREE.Vector3; distanceSq: number } | null {
+    let best: { id: number; position: THREE.Vector3; distanceSq: number } | null = null;
+    for (let i = 0; i < this.crates.length; i++) {
+      const c = this.crates[i];
+      if (!c.landed || c.looted) continue;
+      const dx = pos.x - c.position.x;
+      const dz = pos.z - c.position.z;
+      const dSq = dx * dx + dz * dz;
+      if (!best || dSq < best.distanceSq) {
+        best = { id: c.id, position: c.position, distanceSq: dSq };
+      }
+    }
+    return best;
+  }
+
   public getMinimapMarker(): { x: number; z: number; landed: boolean } | null {
     for (let i = this.crates.length - 1; i >= 0; i--) {
       const c = this.crates[i];
@@ -181,7 +196,7 @@ export class BRAirdropManager {
 
     this.spawnTimer -= dt;
     if (this.spawnTimer <= 0) {
-      this.spawnTimer = 54;
+      this.spawnTimer = 64;
       this.spawnCrateInSafeZone(zoneCenterX, zoneCenterZ, zoneRadius);
     }
 

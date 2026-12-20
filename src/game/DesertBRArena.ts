@@ -1,7 +1,7 @@
 import * as THREE from 'three';
-import { ArenaBuildResult, MinimapRect } from './ArenaMap';
+import { ArenaBuildResult, MapBuildOptions, MinimapRect } from './ArenaMap';
 import { BoxCollider, RampCollider, RampHighEdge } from './CollisionTypes';
-import { createSectorD2Materials } from './ProceduralTextures';
+import { createSectorD2Materials, getSharedGlowTexture } from './ProceduralTextures';
 
 export interface DesertMapPOI {
   label: string;
@@ -15,9 +15,22 @@ export interface DesertBRArenaResult extends ArenaBuildResult {
   pois: DesertMapPOI[];
 }
 
-export function buildDesertBRArena(scene: THREE.Scene): DesertBRArenaResult {
+export function buildDesertBRArena(
+  scene: THREE.Scene,
+  options: MapBuildOptions = {}
+): DesertBRArenaResult {
+  const dynamicPointLights = options.dynamicPointLights ?? false;
   const group = new THREE.Group();
   const mats = createSectorD2Materials();
+  const glowTex = getSharedGlowTexture();
+  const amberGlowMat = new THREE.SpriteMaterial({
+    map: glowTex,
+    color: 0xf59e0b,
+    transparent: true,
+    opacity: 0.72,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+  });
   const metalContainerMat = new THREE.MeshStandardMaterial({
     color: 0x3b444b,
     roughness: 0.68,
@@ -198,9 +211,15 @@ export function buildDesertBRArena(scene: THREE.Scene): DesertBRArenaResult {
   addBox(-15, 2.0, -5, 4.0, 4.0, 1.2, mats.sandstoneDark);
   addCrate(-20.5, 0, 5, 1.35, 0.15);
   addCrate(-19.5, 0, -16, 1.4, -0.1);
-  const tLight = new THREE.PointLight(0xd97706, 2.6, 15, 1.6);
-  tLight.position.set(-19.5, 3.2, 4);
-  group.add(tLight);
+  const tSprite = new THREE.Sprite(amberGlowMat);
+  tSprite.position.set(-19.5, 3.55, 4);
+  tSprite.scale.setScalar(3.0);
+  group.add(tSprite);
+  if (dynamicPointLights) {
+    const tLight = new THREE.PointLight(0xd97706, 2.6, 15, 1.6);
+    tLight.position.set(-19.5, 3.2, 4);
+    group.add(tLight);
+  }
   lootPoints.push(new THREE.Vector3(-19.5, 0, 2), new THREE.Vector3(-19.5, 0, -14));
   coverPoints.push(new THREE.Vector3(-19.5, 0, -14), new THREE.Vector3(-20.5, 0, 5));
 
@@ -316,11 +335,20 @@ export function buildDesertBRArena(scene: THREE.Scene): DesertBRArenaResult {
   addCrate(-52, 0, 48, 1.4, 0.15);
   addCrate(-50, 0, 54, 1.35, -0.2);
   addCrate(-61, 0, 46, 1.4, 0.05);
-  const tunnelLightA = new THREE.PointLight(0xf59e0b, 2.8, 18, 1.5);
-  tunnelLightA.position.set(-46, 3.4, 50);
-  const tunnelLightB = new THREE.PointLight(0xd97706, 2.5, 18, 1.5);
-  tunnelLightB.position.set(-58, 3.4, 50);
-  group.add(tunnelLightA, tunnelLightB);
+  const tunnelSpriteA = new THREE.Sprite(amberGlowMat);
+  tunnelSpriteA.position.set(-46, 3.8, 50);
+  tunnelSpriteA.scale.setScalar(3.2);
+  const tunnelSpriteB = new THREE.Sprite(amberGlowMat);
+  tunnelSpriteB.position.set(-58, 3.8, 50);
+  tunnelSpriteB.scale.setScalar(3.2);
+  group.add(tunnelSpriteA, tunnelSpriteB);
+  if (dynamicPointLights) {
+    const tunnelLightA = new THREE.PointLight(0xf59e0b, 2.8, 18, 1.5);
+    tunnelLightA.position.set(-46, 3.4, 50);
+    const tunnelLightB = new THREE.PointLight(0xd97706, 2.5, 18, 1.5);
+    tunnelLightB.position.set(-58, 3.4, 50);
+    group.add(tunnelLightA, tunnelLightB);
+  }
   // Ramps onto Overpass Top Deck!
   addRamp(-39, -32, 0, 4.7, 45, 55, 'west', mats.dustyConcrete);
   addCrate(-52, 4.7, 50, 1.4, 0.1);

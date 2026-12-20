@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { EntryAlley } from './ArenaMap';
 import { ArenaCollisionWorld, sampleRampHeight } from './CollisionTypes';
-import { GameMode } from './Loadouts';
+import { DifficultyLevel, GameMode } from './Loadouts';
 import { SoldierModelFactory, SoldierRig, TeamColor } from './SoldierModel';
 import { hasTacticalLineOfSight, pickCoverPoint } from './TacticalCover';
 import { ThrowableKind } from './ThrowableManager';
@@ -106,11 +106,18 @@ export class EnemyManager {
   private intermissionTimer = 0;
   private waveActive = false;
   private nvgActive = false;
+  private difficulty: DifficultyLevel = 'normal';
 
   // Team Battle 5v5 respawn queue
   private teamBattleRespawns: number[] = [];
 
   private readonly losRaycaster = new THREE.Raycaster();
+  private readonly _toTarget = new THREE.Vector3();
+  private readonly _desiredDir = new THREE.Vector3();
+  private readonly _sepForce = new THREE.Vector3();
+  private readonly _rightVec = new THREE.Vector3();
+  private readonly _fallbackEngage = new THREE.Vector3(0, 0, 12);
+  private aiFrameCount = 0;
 
   constructor(
     scene: THREE.Scene,
@@ -138,6 +145,10 @@ export class EnemyManager {
     this.alleys = alleys;
     this.coverPoints = coverPoints;
     this.teamSpawns = teamSpawns;
+  }
+
+  public setDifficulty(difficulty: DifficultyLevel): void {
+    this.difficulty = difficulty;
   }
 
   public startSurvivalWave(waveNumber: number, enemyTeam: TeamColor): void {
@@ -403,9 +414,10 @@ export class EnemyManager {
       }
     }
 
-    const toTarget = new THREE.Vector3();
-    const desiredDir = new THREE.Vector3();
-    const sepForce = new THREE.Vector3();
+    this.aiFrameCount++;
+    const toTarget = this._toTarget;
+    const desiredDir = this._desiredDir;
+    const sepForce = this._sepForce;
 
     for (let i = this.enemies.length - 1; i >= 0; i--) {
       const e = this.enemies[i];
@@ -446,7 +458,7 @@ export class EnemyManager {
       }
 
       if (!engagePos) {
-        engagePos = new THREE.Vector3(0, 0, 12);
+        engagePos = this._fallbackEngage;
       }
 
       if (e.exitTarget) {
@@ -489,7 +501,7 @@ export class EnemyManager {
       }
 
       const distToEngage = e.position.distanceTo(engagePos);
-      const right = new THREE.Vector3(-toTarget.z, 0, toTarget.x);
+      const right = this._rightVec.set(-toTarget.z, 0, toTarget.x);
       desiredDir.set(0, 0, 0);
 
       if (e.exitTarget) {
@@ -551,7 +563,10 @@ export class EnemyManager {
       e.rig.setAnimState(dt, horizSpeed, strafeDot, isAiming, e.staggerTimer / 0.24);
 
       if (!e.exitTarget && e.staggerTimer <= 0 && (playerPos !== null || engageAllyId !== null)) {
-        this.updateEnemyCombat(e, dt, engagePos, engageAllyId);
+        const distantIdle = playerPos !== null && bestDistSq > 784 && e.burstRemaining === 0;
+        if (!distantIdle || (i + this.aiFrameCount) % 2 === 0) {
+          this.updateEnemyCombat(e, distantIdle ? dt * 2 : dt, engagePos, engageAllyId);
+        }
       }
     }
   }
@@ -601,7 +616,9 @@ export class EnemyManager {
           e.rig.muzzlePoint.updateWorldMatrix(true, false);
           const muzzleWorld = e.rig.muzzlePoint.getWorldPosition(new THREE.Vector3());
 
-          const spread = e.type === 'rifleman' ? 0.085 : 0.12;
+          const spreadMult = this.difficulty === 'easy' ? 1.35 : this.difficulty === 'hard' ? 0.72 : 1.0;
+          const dmgMult = this.difficulty === 'easy' ? 0.65 : this.difficulty === 'hard' ? 1.35 : 1.0;
+          const spread = (e.type === 'rifleman' ? 0.085 : 0.12) * spreadMult;
           const aimCenter = new THREE.Vector3(targetPos.x, targetPos.y + 1.25, targetPos.z);
           const aimDir = new THREE.Vector3().subVectors(aimCenter, muzzleWorld).normalize();
           aimDir.x += (Math.random() - 0.5) * spread;
@@ -623,7 +640,7 @@ export class EnemyManager {
           const endPoint = hitTarget
             ? closestPt
             : muzzleWorld.clone().addScaledVector(aimDir, envDist);
-          const dmg = e.type === 'rifleman' ? 7 : 5;
+          const dmg = Math.max(2, Math.round((e.type === 'rifleman' ? 7 : 5) * dmgMult));
 
           this.callbacks.onEnemyShoot(
             muzzleWorld,
@@ -642,9 +659,10 @@ export class EnemyManager {
     e.burstCooldown -= dt;
     if (e.burstCooldown <= 0) {
       if (canSee) {
+        const cdScale = this.difficulty === 'easy' ? 1.35 : this.difficulty === 'hard' ? 0.78 : 1.0;
         e.burstRemaining = e.type === 'rifleman' ? 3 : 2;
         e.shotIntervalTimer = 0.05;
-        e.burstCooldown = (e.type === 'rifleman' ? 1.55 : 1.2) + Math.random() * 0.85;
+        e.burstCooldown = ((e.type === 'rifleman' ? 1.55 : 1.2) + Math.random() * 0.85) * cdScale;
       } else {
         e.burstCooldown = 0.35;
       }

@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { ArenaCollisionWorld } from './CollisionTypes';
+import { getSharedGlowTexture } from './ProceduralTextures';
 import { TeamColor } from './SoldierModel';
 
 export type ThrowableKind = 'frag' | 'smoke' | 'flare';
@@ -17,7 +18,7 @@ interface ActiveProjectile {
   settled: boolean;
   activated: boolean;
   activeRemaining: number;
-  light: THREE.PointLight | null;
+  glowSprite: THREE.Sprite | null;
   smokeSpawnTimer: number;
 }
 
@@ -71,9 +72,9 @@ export interface ThrowableCallbacks {
   onFlareIgnite: () => void;
 }
 
-const SMOKE_POOL_SIZE = 150;
-const SPARK_POOL_SIZE = 72;
-const EXPLOSION_POOL_SIZE = 12;
+const SMOKE_POOL_SIZE = 84;
+const SPARK_POOL_SIZE = 48;
+const EXPLOSION_POOL_SIZE = 10;
 
 export class ThrowableManager {
   private readonly scene: THREE.Scene;
@@ -106,8 +107,27 @@ export class ThrowableManager {
     metalness: 0.25,
   });
   private readonly sparkGeo = new THREE.BoxGeometry(0.04, 0.04, 0.14);
-  private readonly fireballGeo = new THREE.SphereGeometry(0.65, 12, 10);
-  private readonly ringGeo = new THREE.RingGeometry(0.45, 0.75, 20);
+  private readonly fireballGeo = new THREE.SphereGeometry(0.65, 10, 8);
+  private readonly ringGeo = new THREE.RingGeometry(0.45, 0.75, 16);
+
+  // Shared projectile geometries/materials
+  private readonly fragBodyGeo = new THREE.SphereGeometry(0.095, 8, 6);
+  private readonly fragSpoonGeo = new THREE.BoxGeometry(0.03, 0.09, 0.03);
+  private readonly fragLedGeo = new THREE.SphereGeometry(0.02, 6, 6);
+  private readonly smokeCanGeo = new THREE.CylinderGeometry(0.065, 0.065, 0.24, 8);
+  private readonly smokeBandGeo = new THREE.CylinderGeometry(0.068, 0.068, 0.045, 8);
+  private readonly flareTubeGeo = new THREE.CylinderGeometry(0.048, 0.052, 0.3, 6);
+  private readonly flareTipGeo = new THREE.SphereGeometry(0.058, 6, 6);
+  private readonly redGlowMat = new THREE.MeshBasicMaterial({ color: 0xff2233 });
+  private readonly greyBandMat = new THREE.MeshBasicMaterial({ color: 0x9ca3af });
+  private readonly flareGlowSpriteMat = new THREE.SpriteMaterial({
+    map: getSharedGlowTexture(),
+    color: 0xff2222,
+    transparent: true,
+    opacity: 0.9,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+  });
 
   // Scratch vectors (zero GC in loop)
   private readonly _ab = new THREE.Vector3();
@@ -241,34 +261,25 @@ export class ThrowableManager {
     const mesh = new THREE.Group();
 
     if (kind === 'frag') {
-      const body = new THREE.Mesh(new THREE.SphereGeometry(0.095, 10, 8), this.fragMat);
+      const body = new THREE.Mesh(this.fragBodyGeo, this.fragMat);
       body.scale.set(0.95, 1.18, 0.95);
       mesh.add(body);
-      const spoon = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.09, 0.03), this.smokeCanMat);
+      const spoon = new THREE.Mesh(this.fragSpoonGeo, this.smokeCanMat);
       spoon.position.set(0, 0.09, 0);
       mesh.add(spoon);
-      const led = new THREE.Mesh(
-        new THREE.SphereGeometry(0.02, 6, 6),
-        new THREE.MeshBasicMaterial({ color: 0xff2233 })
-      );
+      const led = new THREE.Mesh(this.fragLedGeo, this.redGlowMat);
       led.position.set(0, 0.12, 0);
       mesh.add(led);
     } else if (kind === 'smoke') {
-      const can = new THREE.Mesh(new THREE.CylinderGeometry(0.065, 0.065, 0.24, 10), this.smokeCanMat);
+      const can = new THREE.Mesh(this.smokeCanGeo, this.smokeCanMat);
       mesh.add(can);
-      const band = new THREE.Mesh(
-        new THREE.CylinderGeometry(0.068, 0.068, 0.045, 10),
-        new THREE.MeshBasicMaterial({ color: 0x9ca3af })
-      );
+      const band = new THREE.Mesh(this.smokeBandGeo, this.greyBandMat);
       mesh.add(band);
     } else {
-      const tube = new THREE.Mesh(new THREE.CylinderGeometry(0.048, 0.052, 0.3, 8), this.flareMat);
+      const tube = new THREE.Mesh(this.flareTubeGeo, this.flareMat);
       tube.rotation.z = Math.PI / 2;
       mesh.add(tube);
-      const tip = new THREE.Mesh(
-        new THREE.SphereGeometry(0.058, 8, 8),
-        new THREE.MeshBasicMaterial({ color: 0xff2222 })
-      );
+      const tip = new THREE.Mesh(this.flareTipGeo, this.redGlowMat);
       tip.position.set(0.15, 0, 0);
       mesh.add(tip);
     }
@@ -300,7 +311,7 @@ export class ThrowableManager {
       settled: false,
       activated: false,
       activeRemaining: kind === 'flare' ? 10.0 : 0,
-      light: null,
+      glowSprite: null,
       smokeSpawnTimer: 0,
     });
   }
@@ -403,10 +414,11 @@ export class ThrowableManager {
           continue;
         } else {
           this.callbacks.onFlareIgnite();
-          const light = new THREE.PointLight(0xff2222, 7.2, 16, 1.6);
-          light.position.set(0, 0.35, 0);
-          p.mesh.add(light);
-          p.light = light;
+          const sprite = new THREE.Sprite(this.flareGlowSpriteMat.clone());
+          sprite.position.set(0, 0.22, 0);
+          sprite.scale.setScalar(2.8);
+          p.mesh.add(sprite);
+          p.glowSprite = sprite;
         }
       }
 
@@ -418,10 +430,11 @@ export class ThrowableManager {
           continue;
         }
 
-        if (p.light) {
+        if (p.glowSprite) {
           const fade = p.activeRemaining < 1.5 ? p.activeRemaining / 1.5 : 1;
           const flicker = 0.8 + Math.sin(p.age * 24) * 0.14 + Math.sin(p.age * 41) * 0.08;
-          p.light.intensity = 7.2 * flicker * fade;
+          p.glowSprite.scale.setScalar(2.4 + flicker * 0.6);
+          (p.glowSprite.material as THREE.SpriteMaterial).opacity = 0.88 * flicker * fade;
         }
 
         p.smokeSpawnTimer += dt;

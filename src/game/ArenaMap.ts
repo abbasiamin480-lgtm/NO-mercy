@@ -1,11 +1,16 @@
 import * as THREE from 'three';
 import { ArenaCollisionWorld, BoxCollider, RampCollider, RampHighEdge } from './CollisionTypes';
-import { createWarzoneMaterials } from './ProceduralTextures';
+import { createWarzoneMaterials, getSharedGlowTexture } from './ProceduralTextures';
 import { COURTYARD_COVER_POINTS } from './TacticalCover';
+
+export interface MapBuildOptions {
+  dynamicPointLights?: boolean;
+}
 
 export interface FlareSource {
   position: THREE.Vector3;
-  light: THREE.PointLight;
+  light: THREE.PointLight | null;
+  glowSprite?: THREE.Sprite;
   baseIntensity: number;
   phase: number;
 }
@@ -13,7 +18,8 @@ export interface FlareSource {
 export interface EntryAlley {
   spawnPos: THREE.Vector3;
   exitPos: THREE.Vector3;
-  warningLight: THREE.PointLight;
+  warningLight: THREE.PointLight | null;
+  glowSprite?: THREE.Sprite;
   flarePos: THREE.Vector3;
   warningTimer: number;
 }
@@ -53,15 +59,27 @@ export interface ArenaBuildResult {
   boundsHalf: number;
 }
 
-export function buildUrbanRuinsArena(scene: THREE.Scene): ArenaBuildResult {
+export function buildUrbanRuinsArena(
+  scene: THREE.Scene,
+  options: MapBuildOptions = {}
+): ArenaBuildResult {
+  const dynamicPointLights = options.dynamicPointLights ?? false;
   const group = new THREE.Group();
   const mats = createWarzoneMaterials();
+  const glowTex = getSharedGlowTexture();
   const boxes: BoxCollider[] = [];
   const ramps: RampCollider[] = [];
   const shootableMeshes: THREE.Object3D[] = [];
   const flares: FlareSource[] = [];
   const entryAlleys: EntryAlley[] = [];
   const minimapWalls: MinimapRect[] = [];
+
+  // Instanced batch transforms for repeated concrete/metal meshes
+  const concreteMatrices: THREE.Matrix4[] = [];
+  const concreteDarkMatrices: THREE.Matrix4[] = [];
+  const rebarMatrices: THREE.Matrix4[] = [];
+  const instDummy = new THREE.Object3D();
+  const parentMatrix = new THREE.Matrix4();
 
   // Storm-cloud overcast sky + moody dark grey fog (readable silhouettes)
   const skyColor = new THREE.Color(0x1b1f27);
@@ -215,43 +233,59 @@ export function buildUrbanRuinsArena(scene: THREE.Scene): ArenaBuildResult {
       const sw = w * (0.45 + Math.random() * 0.35);
       const sh = 0.22 + Math.random() * 0.2;
       const sd = d * (0.45 + Math.random() * 0.35);
-      const slab = new THREE.Mesh(new THREE.BoxGeometry(sw, sh, sd), mats.concreteDark);
-      slab.position.set(
+      instDummy.position.set(
         cx + (Math.random() - 0.5) * w * 0.45,
         h * 0.75 + Math.random() * 0.25,
         cz + (Math.random() - 0.5) * d * 0.45
       );
-      slab.rotation.set(
+      instDummy.rotation.set(
         (Math.random() - 0.5) * 0.45,
         Math.random() * Math.PI,
         (Math.random() - 0.5) * 0.45
       );
-      slab.castShadow = true;
-      slab.receiveShadow = true;
-      group.add(slab);
-      shootableMeshes.push(slab);
+      instDummy.scale.set(sw, sh, sd);
+      instDummy.updateMatrix();
+      concreteDarkMatrices.push(instDummy.matrix.clone());
     }
   };
 
+  const flareGlowMat = new THREE.SpriteMaterial({
+    map: glowTex,
+    color: 0xff2a2a,
+    transparent: true,
+    opacity: 0.85,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+  });
+
   const addFlare = (x: number, y: number, z: number): void => {
-    const body = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.06, 0.34, 8), mats.flareBody);
+    const body = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.06, 0.34, 6), mats.flareBody);
     body.position.set(x, y + 0.07, z);
     body.rotation.z = 1.25;
     body.rotation.y = Math.random() * Math.PI;
     group.add(body);
 
     const tipPos = new THREE.Vector3(x - 0.14, y + 0.13, z);
-    const tip = new THREE.Mesh(new THREE.SphereGeometry(0.07, 8, 8), mats.flareTip);
+    const tip = new THREE.Mesh(new THREE.SphereGeometry(0.07, 6, 6), mats.flareTip);
     tip.position.copy(tipPos);
     group.add(tip);
 
-    const light = new THREE.PointLight(0xff2222, 6.2, 16, 1.7);
-    light.position.set(tipPos.x, tipPos.y + 0.35, tipPos.z);
-    group.add(light);
+    const glowSprite = new THREE.Sprite(flareGlowMat.clone());
+    glowSprite.position.set(tipPos.x, tipPos.y + 0.18, tipPos.z);
+    glowSprite.scale.setScalar(2.6);
+    group.add(glowSprite);
+
+    let light: THREE.PointLight | null = null;
+    if (dynamicPointLights) {
+      light = new THREE.PointLight(0xff2222, 6.2, 16, 1.7);
+      light.position.set(tipPos.x, tipPos.y + 0.35, tipPos.z);
+      group.add(light);
+    }
 
     flares.push({
       position: tipPos,
       light,
+      glowSprite,
       baseIntensity: 6.2,
       phase: Math.random() * Math.PI * 2,
     });
@@ -317,18 +351,27 @@ export function buildUrbanRuinsArena(scene: THREE.Scene): ArenaBuildResult {
 
     // Faint red warning flare beacon at the alley threshold
     const flarePos = new THREE.Vector3(cx - dirX * 1.1, 0.14, cz - dirZ * 1.1);
-    const flareBulb = new THREE.Mesh(new THREE.SphereGeometry(0.08, 8, 8), mats.flareTip);
+    const flareBulb = new THREE.Mesh(new THREE.SphereGeometry(0.08, 6, 6), mats.flareTip);
     flareBulb.position.copy(flarePos);
     group.add(flareBulb);
 
-    const warningLight = new THREE.PointLight(0xff1e28, 1.4, 12, 1.8);
-    warningLight.position.set(flarePos.x, 1.4, flarePos.z);
-    group.add(warningLight);
+    const glowSprite = new THREE.Sprite(flareGlowMat.clone());
+    glowSprite.position.set(flarePos.x, 0.65, flarePos.z);
+    glowSprite.scale.setScalar(2.0);
+    group.add(glowSprite);
+
+    let warningLight: THREE.PointLight | null = null;
+    if (dynamicPointLights) {
+      warningLight = new THREE.PointLight(0xff1e28, 1.4, 12, 1.8);
+      warningLight.position.set(flarePos.x, 1.4, flarePos.z);
+      group.add(warningLight);
+    }
 
     entryAlleys.push({
       spawnPos: new THREE.Vector3(cx - dirX * 2.8, 0, cz - dirZ * 2.8),
       exitPos: new THREE.Vector3(cx + dirX * 2.6, 0, cz + dirZ * 2.6),
       warningLight,
+      glowSprite,
       flarePos,
       warningTimer: 0,
     });
@@ -363,6 +406,8 @@ export function buildUrbanRuinsArena(scene: THREE.Scene): ArenaBuildResult {
     if (facing === 'east') bGroup.rotation.y = Math.PI / 2;
     if (facing === 'west') bGroup.rotation.y = -Math.PI / 2;
     if (facing === 'south') bGroup.rotation.y = Math.PI;
+    bGroup.updateMatrix();
+    parentMatrix.copy(bGroup.matrix);
 
     const bayCount = Math.max(3, Math.floor(length / 5.2));
     const bayW = length / bayCount;
@@ -378,15 +423,12 @@ export function buildUrbanRuinsArena(scene: THREE.Scene): ArenaBuildResult {
 
     for (let s = 0; s < stories; s++) {
       const yBase = s * storyH;
-      // Exposed interior concrete floor slab
-      const slab = new THREE.Mesh(
-        new THREE.BoxGeometry(length + 0.4, 0.35, depth),
-        mats.concrete
-      );
-      slab.position.set(0, yBase + 0.17, -depth / 2);
-      slab.castShadow = true;
-      slab.receiveShadow = true;
-      bGroup.add(slab);
+      // Exposed interior concrete floor slab (instanced)
+      instDummy.position.set(0, yBase + 0.17, -depth / 2);
+      instDummy.rotation.set(0, 0, 0);
+      instDummy.scale.set(length + 0.4, 0.35, depth);
+      instDummy.updateMatrix();
+      concreteMatrices.push(new THREE.Matrix4().multiplyMatrices(parentMatrix, instDummy.matrix));
 
       for (let b = 0; b < bayCount; b++) {
         const bx = -length / 2 + (b + 0.5) * bayW;
@@ -399,54 +441,41 @@ export function buildUrbanRuinsArena(scene: THREE.Scene): ArenaBuildResult {
         const worldBayZ = cz - bx * sinR;
         const skipGroundBay = s === 0 && isAlleyDoorway(worldBayX, worldBayZ);
 
-        // Vertical structural piers
+        // Vertical structural piers (instanced)
         if (!skipGroundBay) {
-          const pier = new THREE.Mesh(
-            new THREE.BoxGeometry(1.1, isTopRuined ? storyH * 0.62 : storyH, 0.9),
-            mats.concrete
-          );
-          pier.position.set(bx - bayW / 2 + 0.55, yBase + (isTopRuined ? storyH * 0.31 : storyH / 2), -0.45);
-          pier.castShadow = true;
-          pier.receiveShadow = true;
-          bGroup.add(pier);
-          shootableMeshes.push(pier);
+          const pierH = isTopRuined ? storyH * 0.62 : storyH;
+          instDummy.position.set(bx - bayW / 2 + 0.55, yBase + pierH / 2, -0.45);
+          instDummy.rotation.set(0, 0, 0);
+          instDummy.scale.set(1.1, pierH, 0.9);
+          instDummy.updateMatrix();
+          concreteMatrices.push(new THREE.Matrix4().multiplyMatrices(parentMatrix, instDummy.matrix));
         }
 
-        // Broken window sill (bottom half of window cutout)
+        // Broken window sill (instanced)
         const sillH = isTopRuined ? 0.8 + Math.random() * 0.6 : 1.15;
         if (!skipGroundBay) {
-          const sill = new THREE.Mesh(
-            new THREE.BoxGeometry(bayW - 1.0, sillH, 0.7),
-            mats.concreteDark
-          );
-          sill.position.set(bx, yBase + sillH / 2, -0.4);
-          sill.castShadow = true;
-          sill.receiveShadow = true;
-          bGroup.add(sill);
-          shootableMeshes.push(sill);
+          instDummy.position.set(bx, yBase + sillH / 2, -0.4);
+          instDummy.rotation.set(0, 0, 0);
+          instDummy.scale.set(bayW - 1.0, sillH, 0.7);
+          instDummy.updateMatrix();
+          concreteDarkMatrices.push(new THREE.Matrix4().multiplyMatrices(parentMatrix, instDummy.matrix));
         }
 
-        // Upper lintel (omitted on shattered top bays to create ruined skyline)
+        // Upper lintel (instanced)
         if (!isTopRuined) {
-          const lintel = new THREE.Mesh(
-            new THREE.BoxGeometry(bayW - 1.0, 0.95, 0.75),
-            mats.concrete
-          );
-          lintel.position.set(bx, yBase + storyH - 0.47, -0.42);
-          lintel.castShadow = true;
-          lintel.receiveShadow = true;
-          bGroup.add(lintel);
-          shootableMeshes.push(lintel);
+          instDummy.position.set(bx, yBase + storyH - 0.47, -0.42);
+          instDummy.rotation.set(0, 0, 0);
+          instDummy.scale.set(bayW - 1.0, 0.95, 0.75);
+          instDummy.updateMatrix();
+          concreteMatrices.push(new THREE.Matrix4().multiplyMatrices(parentMatrix, instDummy.matrix));
         } else {
-          // Protruding rusted rebar rods from broken top concrete
+          // Protruding rusted rebar rods (instanced)
           for (let r = 0; r < 3; r++) {
-            const rebar = new THREE.Mesh(
-              new THREE.CylinderGeometry(0.035, 0.035, 1.3 + Math.random() * 0.8, 5),
-              mats.rustedMetal
-            );
-            rebar.position.set(bx + (r - 1) * 0.9, yBase + sillH + 0.45, -0.4);
-            rebar.rotation.z = (Math.random() - 0.5) * 0.5;
-            bGroup.add(rebar);
+            instDummy.position.set(bx + (r - 1) * 0.9, yBase + sillH + 0.45, -0.4);
+            instDummy.rotation.set(0, 0, (Math.random() - 0.5) * 0.5);
+            instDummy.scale.set(1, 1.3 + Math.random() * 0.8, 1);
+            instDummy.updateMatrix();
+            rebarMatrices.push(new THREE.Matrix4().multiplyMatrices(parentMatrix, instDummy.matrix));
           }
         }
       }
@@ -537,6 +566,43 @@ export function buildUrbanRuinsArena(scene: THREE.Scene): ArenaBuildResult {
   addFlare(18.8, 0, -18.5);
   addFlare(-2.8, 1.6, -1.8); // Flare on center ruined platform
   addFlare(4.6, 0, 14.3);   // Near spawn barrier
+
+  // Finalize InstancedMeshes for facade piers/slabs/lintels, sills/rubble, and rebar
+  const unitBoxGeo = new THREE.BoxGeometry(1, 1, 1);
+  if (concreteMatrices.length > 0) {
+    const concreteInst = new THREE.InstancedMesh(unitBoxGeo, mats.concrete, concreteMatrices.length);
+    for (let i = 0; i < concreteMatrices.length; i++) {
+      concreteInst.setMatrixAt(i, concreteMatrices[i]);
+    }
+    concreteInst.instanceMatrix.needsUpdate = true;
+    concreteInst.castShadow = true;
+    concreteInst.receiveShadow = true;
+    concreteInst.frustumCulled = false;
+    group.add(concreteInst);
+    shootableMeshes.push(concreteInst);
+  }
+  if (concreteDarkMatrices.length > 0) {
+    const darkInst = new THREE.InstancedMesh(unitBoxGeo, mats.concreteDark, concreteDarkMatrices.length);
+    for (let i = 0; i < concreteDarkMatrices.length; i++) {
+      darkInst.setMatrixAt(i, concreteDarkMatrices[i]);
+    }
+    darkInst.instanceMatrix.needsUpdate = true;
+    darkInst.castShadow = true;
+    darkInst.receiveShadow = true;
+    darkInst.frustumCulled = false;
+    group.add(darkInst);
+    shootableMeshes.push(darkInst);
+  }
+  if (rebarMatrices.length > 0) {
+    const rebarGeo = new THREE.CylinderGeometry(0.035, 0.035, 1, 5);
+    const rebarInst = new THREE.InstancedMesh(rebarGeo, mats.rustedMetal, rebarMatrices.length);
+    for (let i = 0; i < rebarMatrices.length; i++) {
+      rebarInst.setMatrixAt(i, rebarMatrices[i]);
+    }
+    rebarInst.instanceMatrix.needsUpdate = true;
+    rebarInst.frustumCulled = false;
+    group.add(rebarInst);
+  }
 
   scene.add(group);
 

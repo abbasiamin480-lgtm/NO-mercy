@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { EntryAlley, FlareSource } from './ArenaMap';
 import { WeatherMode } from './Loadouts';
+import { getSharedGlowTexture } from './ProceduralTextures';
 
 interface SmokePuffSlot {
   active: boolean;
@@ -15,10 +16,15 @@ interface SmokePuffSlot {
   maxOpacity: number;
 }
 
-interface DriftingParticle {
-  mesh: THREE.Mesh;
-  material: THREE.MeshBasicMaterial;
-  velocity: THREE.Vector3;
+interface DriftingState {
+  x: number;
+  y: number;
+  z: number;
+  rx: number;
+  ry: number;
+  vx: number;
+  vy: number;
+  vz: number;
   isEmber: boolean;
   phase: number;
 }
@@ -41,7 +47,7 @@ export class Atmosphere {
   private readonly mainRotor = new THREE.Group();
   private readonly tailRotor = new THREE.Group();
   private readonly navLightMat: THREE.MeshBasicMaterial;
-  private readonly navPointLight: THREE.PointLight;
+  private readonly navGlowSprite: THREE.Sprite;
   private heliAngle = 0;
   private heliFlightPos: THREE.Vector3 | null = null;
   private heliFlightLook: THREE.Vector3 | null = null;
@@ -51,7 +57,6 @@ export class Atmosphere {
   private readonly chuteGroup = new THREE.Group();
   private readonly aerialCoreMat: THREE.MeshBasicMaterial;
   private readonly aerialSpotLight: THREE.SpotLight;
-  private readonly aerialFillLight: THREE.PointLight;
   private readonly aerialStartPos = new THREE.Vector3();
   private readonly aerialApexPos = new THREE.Vector3();
   private aerialCooldown = 4.5;
@@ -59,13 +64,20 @@ export class Atmosphere {
   private aerialActive = false;
   private aerialIntensityFactor = 0;
 
-  // Smoke & Ember particles (object-pooled)
+  // Smoke & Ember particles (object-pooled & instanced)
   private readonly smokeTexture: THREE.CanvasTexture;
   private readonly smokePool: SmokePuffSlot[] = [];
-  private readonly driftingParticles: DriftingParticle[] = [];
+  private readonly emberStates: DriftingState[] = [];
+  private readonly ashStates: DriftingState[] = [];
+  private emberInstMesh!: THREE.InstancedMesh;
+  private ashInstMesh!: THREE.InstancedMesh;
+  private emberMat!: THREE.MeshBasicMaterial;
+  private ashMat!: THREE.MeshBasicMaterial;
+  private readonly instDummy = new THREE.Object3D();
   private smokeSpawnTimer = 0;
-  private maxSmokeActive = 120;
-  private activeDriftingCount = 110;
+  private maxSmokeActive = 48;
+  private activeEmberCount = 32;
+  private activeAshCount = 56;
 
   private elapsed = 0;
 
@@ -81,20 +93,19 @@ export class Atmosphere {
     this.onAerialFlareLaunch = onAerialFlareLaunch;
     this.smokeTexture = this.createSmokeTexture();
 
-    const { navMat, navLight } = this.buildHelicopter();
+    const { navMat, navGlow } = this.buildHelicopter();
     this.navLightMat = navMat;
-    this.navPointLight = navLight;
+    this.navGlowSprite = navGlow;
     this.scene.add(this.heliRoot);
 
     const aerial = this.buildAerialFlare();
     this.aerialCoreMat = aerial.coreMat;
     this.aerialSpotLight = aerial.spotLight;
-    this.aerialFillLight = aerial.fillLight;
     this.scene.add(this.aerialRoot);
     this.scene.add(this.aerialSpotLight.target);
 
-    this.initSmokePool(128);
-    this.initDriftingEmbersAndAsh(110);
+    this.initSmokePool(72);
+    this.initDriftingEmbersAndAsh(32, 56);
   }
 
   public setQualityMode(
@@ -103,11 +114,11 @@ export class Atmosphere {
     shadowSize: number
   ): void {
     const s = Math.max(0.25, Math.min(1.0, particleScale));
-    this.maxSmokeActive = Math.max(24, Math.round(120 * s));
-    this.activeDriftingCount = Math.max(24, Math.round(this.driftingParticles.length * s));
-    for (let i = 0; i < this.driftingParticles.length; i++) {
-      this.driftingParticles[i].mesh.visible = i < this.activeDriftingCount;
-    }
+    this.maxSmokeActive = Math.max(18, Math.round(72 * s));
+    this.activeEmberCount = Math.max(10, Math.round(this.emberStates.length * s));
+    this.activeAshCount = Math.max(14, Math.round(this.ashStates.length * s));
+    this.emberInstMesh.count = this.activeEmberCount;
+    this.ashInstMesh.count = this.activeAshCount;
 
     this.aerialSpotLight.castShadow = enableSpotShadow;
     if (enableSpotShadow && this.aerialSpotLight.shadow.mapSize.x !== shadowSize) {
@@ -162,14 +173,13 @@ export class Atmosphere {
   private buildAerialFlare(): {
     coreMat: THREE.MeshBasicMaterial;
     spotLight: THREE.SpotLight;
-    fillLight: THREE.PointLight;
   } {
     const coreMat = new THREE.MeshBasicMaterial({ color: 0xffe4b8 });
-    const canister = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.11, 0.36, 8), coreMat);
+    const canister = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.11, 0.36, 6), coreMat);
     this.aerialRoot.add(canister);
 
     const halo = new THREE.Mesh(
-      new THREE.SphereGeometry(0.28, 10, 10),
+      new THREE.SphereGeometry(0.28, 8, 8),
       new THREE.MeshBasicMaterial({
         color: 0xffc67a,
         transparent: true,
@@ -186,7 +196,7 @@ export class Atmosphere {
       side: THREE.DoubleSide,
     });
     const canopy = new THREE.Mesh(
-      new THREE.SphereGeometry(0.85, 12, 8, 0, Math.PI * 2, 0, Math.PI * 0.45),
+      new THREE.SphereGeometry(0.85, 10, 6, 0, Math.PI * 2, 0, Math.PI * 0.45),
       canopyMat
     );
     canopy.position.y = 1.15;
@@ -204,20 +214,17 @@ export class Atmosphere {
     this.chuteGroup.visible = false;
     this.aerialRoot.add(this.chuteGroup);
 
-    // Shadow-casting downward SpotLight + warm omnidirectional fill
+    // Downward SpotLight (shadows disabled by default on mobile for FPS)
     const spotLight = new THREE.SpotLight(0xffcf94, 0, 72, Math.PI * 0.48, 0.72, 1.15);
-    spotLight.castShadow = true;
-    spotLight.shadow.mapSize.set(1024, 1024);
+    spotLight.castShadow = false;
+    spotLight.shadow.mapSize.set(512, 512);
     spotLight.shadow.camera.near = 2;
     spotLight.shadow.camera.far = 42;
     spotLight.shadow.bias = -0.0005;
     this.aerialRoot.add(spotLight);
 
-    const fillLight = new THREE.PointLight(0xffb56b, 0, 62, 1.25);
-    this.aerialRoot.add(fillLight);
-
     this.aerialRoot.visible = false;
-    return { coreMat, spotLight, fillLight };
+    return { coreMat, spotLight };
   }
 
   public getAerialFlareState(): AerialFlareState {
@@ -247,7 +254,6 @@ export class Atmosphere {
       this.aerialIntensityFactor = 0;
       this.aerialRoot.visible = false;
       this.aerialSpotLight.intensity = 0;
-      this.aerialFillLight.intensity = 0;
       this.aerialCooldown = Math.max(0.2, 15.0 - t);
     } else {
       const targetCooldown = 15.0 - t;
@@ -292,17 +298,18 @@ export class Atmosphere {
       this.aerialIntensityFactor = 0;
       this.aerialRoot.visible = false;
       this.aerialSpotLight.intensity = 0;
-      this.aerialFillLight.intensity = 0;
     }
 
-    for (const d of this.driftingParticles) {
-      if (isNight) {
-        d.material.color.setHex(d.isEmber ? 0xff3b2f : 0x7c7b77);
-        d.material.opacity = d.isEmber ? 0.9 : 0.45;
-      } else {
-        d.material.color.setHex(0xcab596);
-        d.material.opacity = 0.32;
-      }
+    if (isNight) {
+      this.emberMat.color.setHex(0xff3b2f);
+      this.emberMat.opacity = 0.85;
+      this.ashMat.color.setHex(0x7c7b77);
+      this.ashMat.opacity = 0.42;
+    } else {
+      this.emberMat.color.setHex(0xcab596);
+      this.emberMat.opacity = 0.3;
+      this.ashMat.color.setHex(0xcab596);
+      this.ashMat.opacity = 0.28;
     }
   }
 
@@ -335,7 +342,7 @@ export class Atmosphere {
 
   private buildHelicopter(): {
     navMat: THREE.MeshBasicMaterial;
-    navLight: THREE.PointLight;
+    navGlow: THREE.Sprite;
   } {
     const darkHull = new THREE.MeshStandardMaterial({
       color: 0x16181c,
@@ -405,51 +412,80 @@ export class Atmosphere {
     this.tailRotor.add(tBlade1, tBlade2);
     this.heliRoot.add(this.tailRotor);
 
-    // Blinking Red Navigation Light
+    // Blinking Red Navigation Light (emissive glow sprite — zero dynamic PointLight overhead)
     const navMat = new THREE.MeshBasicMaterial({ color: 0xff1e2d });
-    const navBulb = new THREE.Mesh(new THREE.SphereGeometry(0.16, 8, 8), navMat);
+    const navBulb = new THREE.Mesh(new THREE.SphereGeometry(0.16, 6, 6), navMat);
     navBulb.position.set(0, 1.6, -7.45);
     this.heliRoot.add(navBulb);
 
-    const navLight = new THREE.PointLight(0xff1e2d, 4, 14, 2);
-    navLight.position.copy(navBulb.position);
-    this.heliRoot.add(navLight);
+    const navGlowMat = new THREE.SpriteMaterial({
+      map: getSharedGlowTexture(),
+      color: 0xff1e2d,
+      transparent: true,
+      opacity: 0.9,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    });
+    const navGlow = new THREE.Sprite(navGlowMat);
+    navGlow.position.copy(navBulb.position);
+    navGlow.scale.setScalar(2.4);
+    this.heliRoot.add(navGlow);
 
     this.heliRoot.scale.setScalar(0.95);
-    return { navMat, navLight };
+    return { navMat, navGlow };
   }
 
-  private initDriftingEmbersAndAsh(count: number): void {
-    const emberGeo = new THREE.BoxGeometry(0.055, 0.055, 0.055);
-    const ashGeo = new THREE.PlaneGeometry(0.075, 0.075);
+  private initDriftingEmbersAndAsh(emberCount: number, ashCount: number): void {
+    const emberGeo = new THREE.BoxGeometry(0.06, 0.06, 0.06);
+    const ashGeo = new THREE.PlaneGeometry(0.08, 0.08);
+    this.emberMat = new THREE.MeshBasicMaterial({
+      color: 0xff3b2f,
+      transparent: true,
+      opacity: 0.85,
+      depthWrite: false,
+    });
+    this.ashMat = new THREE.MeshBasicMaterial({
+      color: 0x6f757e,
+      transparent: true,
+      opacity: 0.42,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+    });
 
-    for (let i = 0; i < count; i++) {
-      const isEmber = i % 3 === 0;
-      const mat = new THREE.MeshBasicMaterial({
-        color: isEmber ? (Math.random() > 0.35 ? 0xff2a2a : 0xff6b35) : 0x6f757e,
-        transparent: true,
-        opacity: isEmber ? 0.9 : 0.42,
-        side: THREE.DoubleSide,
-        depthWrite: false,
+    this.emberInstMesh = new THREE.InstancedMesh(emberGeo, this.emberMat, emberCount);
+    this.emberInstMesh.frustumCulled = false;
+    this.scene.add(this.emberInstMesh);
+
+    this.ashInstMesh = new THREE.InstancedMesh(ashGeo, this.ashMat, ashCount);
+    this.ashInstMesh.frustumCulled = false;
+    this.scene.add(this.ashInstMesh);
+
+    for (let i = 0; i < emberCount; i++) {
+      this.emberStates.push({
+        x: (Math.random() - 0.5) * 48,
+        y: 0.5 + Math.random() * 14,
+        z: (Math.random() - 0.5) * 48,
+        rx: 0,
+        ry: 0,
+        vx: 0.4 + Math.random() * 0.9,
+        vy: 0.55 + Math.random() * 0.9,
+        vz: (Math.random() - 0.5) * 0.7,
+        isEmber: true,
+        phase: Math.random() * Math.PI * 2,
       });
+    }
 
-      const mesh = new THREE.Mesh(isEmber ? emberGeo : ashGeo, mat);
-      mesh.position.set(
-        (Math.random() - 0.5) * 48,
-        0.5 + Math.random() * 14,
-        (Math.random() - 0.5) * 48
-      );
-
-      this.scene.add(mesh);
-      this.driftingParticles.push({
-        mesh,
-        material: mat,
-        velocity: new THREE.Vector3(
-          0.4 + Math.random() * 0.9,
-          isEmber ? 0.55 + Math.random() * 0.9 : -0.35 - Math.random() * 0.4,
-          (Math.random() - 0.5) * 0.7
-        ),
-        isEmber,
+    for (let i = 0; i < ashCount; i++) {
+      this.ashStates.push({
+        x: (Math.random() - 0.5) * 48,
+        y: 0.5 + Math.random() * 14,
+        z: (Math.random() - 0.5) * 48,
+        rx: Math.random() * Math.PI,
+        ry: Math.random() * Math.PI,
+        vx: 0.4 + Math.random() * 0.9,
+        vy: -0.35 - Math.random() * 0.4,
+        vz: (Math.random() - 0.5) * 0.7,
+        isEmber: false,
         phase: Math.random() * Math.PI * 2,
       });
     }
@@ -540,30 +576,36 @@ export class Atmosphere {
     const blinkCycle = this.elapsed % 1.25;
     const blinkOn = blinkCycle < 0.14 || (blinkCycle > 0.22 && blinkCycle < 0.34);
     this.navLightMat.color.setHex(blinkOn ? 0xff1a24 : 0x3b070a);
-    this.navPointLight.intensity = blinkOn ? 5.5 : 0.2;
+    this.navGlowSprite.visible = blinkOn;
 
     // 1b. Update Periodic Aerial Flare (15s interval: 1s ascent, 2s peak, 5s fade-out)
     if (this.weather === 'night_sandstorm') {
       this.updateAerialFlare(dt);
     }
 
-    // 2. Flicker flare lights & spawn red flare smoke plumes
-    for (const flare of this.flares) {
+    // 2. Flicker flare lights/sprites & spawn red flare smoke plumes
+    for (let i = 0; i < this.flares.length; i++) {
+      const flare = this.flares[i];
       const flicker =
         0.82 +
         Math.sin(this.elapsed * 19 + flare.phase) * 0.12 +
         Math.sin(this.elapsed * 37 + flare.phase * 2) * 0.08;
-      flare.light.intensity = flare.baseIntensity * flicker;
+      if (flare.light) {
+        flare.light.intensity = flare.baseIntensity * flicker;
+      }
+      if (flare.glowSprite) {
+        flare.glowSprite.scale.setScalar(2.3 + flicker * 0.45);
+      }
     }
 
     this.smokeSpawnTimer += dt;
-    if (this.smokeSpawnTimer >= 0.16) {
+    if (this.smokeSpawnTimer >= 0.22) {
       this.smokeSpawnTimer = 0;
       for (let i = 0; i < this.flares.length; i++) {
         this.spawnFlareSmoke(this.flares[i]);
       }
       for (let i = 0; i < this.entryAlleys.length; i++) {
-        if (Math.random() < 0.55) {
+        if (Math.random() < 0.5) {
           this.spawnAlleySmoke(this.entryAlleys[i]);
         }
       }
@@ -575,9 +617,12 @@ export class Atmosphere {
       if (alley.warningTimer > 0) {
         alley.warningTimer = Math.max(0, alley.warningTimer - dt);
         const pulse = 0.55 + 0.45 * Math.sin(this.elapsed * 18);
-        alley.warningLight.intensity = 2.4 + pulse * 6.5;
+        if (alley.warningLight) alley.warningLight.intensity = 2.4 + pulse * 6.5;
+        if (alley.glowSprite) alley.glowSprite.scale.setScalar(2.1 + pulse * 1.1);
       } else {
-        alley.warningLight.intensity = 1.2 + Math.sin(this.elapsed * 4 + alley.flarePos.x) * 0.25;
+        const idlePulse = Math.sin(this.elapsed * 4 + alley.flarePos.x) * 0.25;
+        if (alley.warningLight) alley.warningLight.intensity = 1.2 + idlePulse;
+        if (alley.glowSprite) alley.glowSprite.scale.setScalar(1.8 + idlePulse * 0.4);
       }
     }
 
@@ -604,29 +649,48 @@ export class Atmosphere {
       }
     }
 
-    // 3. Drifting glowing red embers & grey ash across courtyard
-    const driftLimit = Math.min(this.activeDriftingCount, this.driftingParticles.length);
-    for (let i = 0; i < driftLimit; i++) {
-      const d = this.driftingParticles[i];
+    // 3. Instanced drifting glowing red embers & grey ash across courtyard (2 draw calls total)
+    const emberLimit = Math.min(this.activeEmberCount, this.emberStates.length);
+    for (let i = 0; i < emberLimit; i++) {
+      const d = this.emberStates[i];
       const swirl = Math.sin(this.elapsed * 1.4 + d.phase) * 0.45;
-      d.mesh.position.x += (d.velocity.x + swirl) * dt;
-      d.mesh.position.y += d.velocity.y * dt;
-      d.mesh.position.z += (d.velocity.z + Math.cos(this.elapsed * 1.1 + d.phase) * 0.3) * dt;
+      d.x += (d.vx + swirl) * dt;
+      d.y += d.vy * dt;
+      d.z += (d.vz + Math.cos(this.elapsed * 1.1 + d.phase) * 0.3) * dt;
+      if (d.x > 25) d.x = -25;
+      if (d.x < -25) d.x = 25;
+      if (d.z > 25) d.z = -25;
+      if (d.z < -25) d.z = 25;
+      if (d.y > 15) d.y = 0.4;
 
-      if (!d.isEmber) {
-        d.mesh.rotation.x += dt * 1.2;
-        d.mesh.rotation.y += dt * 0.9;
-      } else {
-        d.material.opacity = 0.55 + Math.sin(this.elapsed * 8 + d.phase) * 0.35;
-      }
-
-      if (d.mesh.position.x > 25) d.mesh.position.x = -25;
-      if (d.mesh.position.x < -25) d.mesh.position.x = 25;
-      if (d.mesh.position.z > 25) d.mesh.position.z = -25;
-      if (d.mesh.position.z < -25) d.mesh.position.z = 25;
-      if (d.isEmber && d.mesh.position.y > 15) d.mesh.position.y = 0.4;
-      if (!d.isEmber && d.mesh.position.y < 0.2) d.mesh.position.y = 14.5;
+      this.instDummy.position.set(d.x, d.y, d.z);
+      this.instDummy.rotation.set(0, 0, 0);
+      this.instDummy.updateMatrix();
+      this.emberInstMesh.setMatrixAt(i, this.instDummy.matrix);
     }
+    this.emberInstMesh.instanceMatrix.needsUpdate = true;
+
+    const ashLimit = Math.min(this.activeAshCount, this.ashStates.length);
+    for (let i = 0; i < ashLimit; i++) {
+      const d = this.ashStates[i];
+      const swirl = Math.sin(this.elapsed * 1.4 + d.phase) * 0.45;
+      d.x += (d.vx + swirl) * dt;
+      d.y += d.vy * dt;
+      d.z += (d.vz + Math.cos(this.elapsed * 1.1 + d.phase) * 0.3) * dt;
+      d.rx += dt * 1.2;
+      d.ry += dt * 0.9;
+      if (d.x > 25) d.x = -25;
+      if (d.x < -25) d.x = 25;
+      if (d.z > 25) d.z = -25;
+      if (d.z < -25) d.z = 25;
+      if (d.y < 0.2) d.y = 14.5;
+
+      this.instDummy.position.set(d.x, d.y, d.z);
+      this.instDummy.rotation.set(d.rx, d.ry, 0);
+      this.instDummy.updateMatrix();
+      this.ashInstMesh.setMatrixAt(i, this.instDummy.matrix);
+    }
+    this.ashInstMesh.instanceMatrix.needsUpdate = true;
   }
 
   private updateAerialFlare(dt: number): void {
@@ -683,14 +747,12 @@ export class Atmosphere {
       this.aerialIntensityFactor = 0;
       this.aerialRoot.visible = false;
       this.aerialSpotLight.intensity = 0;
-      this.aerialFillLight.intensity = 0;
       this.aerialCooldown = 7.0;
       return;
     }
 
-    // Apply light intensity & aim shadow-casting spotlight straight into courtyard
+    // Apply light intensity & aim spotlight into courtyard
     this.aerialSpotLight.intensity = 96 * this.aerialIntensityFactor;
-    this.aerialFillLight.intensity = 30 * this.aerialIntensityFactor;
     this.aerialSpotLight.target.position.set(
       this.aerialRoot.position.x * 0.35,
       0,

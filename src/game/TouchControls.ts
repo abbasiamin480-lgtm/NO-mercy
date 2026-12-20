@@ -58,25 +58,36 @@ export class TouchControls {
   private touchSensitivity = 1.0;
   private maxRadius = 54;
 
-  // Floating joystick tracking
-  private joyTouchId: number | null = null;
+  // Per-pointer tracking keyed strictly by PointerEvent.pointerId (true multi-touch)
+  private joyPointerId: number | null = null;
   private joyOriginX = 0;
   private joyOriginY = 0;
 
-  // Look drag tracking (right zone OR dragging while holding FIRE)
-  private lookTouchId: number | null = null;
+  private lookPointerId: number | null = null;
   private lookLastX = 0;
   private lookLastY = 0;
 
-  private fireTouchId: number | null = null;
+  private firePointerId: number | null = null;
   private fireLastX = 0;
   private fireLastY = 0;
+
+  private interactPointerId: number | null = null;
+  private readonly buttonPointers = new Map<HTMLElement, number>();
 
   // Smoothed camera look accumulator
   private rawLookX = 0;
   private rawLookY = 0;
   private smoothLookX = 0;
   private smoothLookY = 0;
+
+  // Cached state strings/counts so DOM isn't mutated every frame unnecessarily
+  private lastAds = false;
+  private lastCrouching = false;
+  private lastNvg = false;
+  private lastFragCount = -1;
+  private lastUtilCount = -1;
+  private lastUtilLabel = '';
+  private lastActionLabel: string | null = null;
 
   constructor(callbacks: TouchControlCallbacks) {
     this.callbacks = callbacks;
@@ -143,24 +154,45 @@ export class TouchControls {
     utilLabel: string;
     actionLabel: string | null;
   }): void {
-    this.adsBtn.classList.toggle('active', states.ads);
-    this.crouchBtn.classList.toggle('active', states.crouching);
-    this.nvgBtn.classList.toggle('active-green', states.nvg);
-    this.fragBadgeEl.textContent = String(states.fragCount);
-    this.utilBadgeEl.textContent = String(states.utilCount);
-    this.utilLabelEl.textContent = states.utilLabel.slice(0, 5);
-    this.fragBtn.classList.toggle('empty', states.fragCount <= 0);
-    this.utilBtn.classList.toggle('empty', states.utilCount <= 0);
-
-    if (states.actionLabel) {
-      this.hasActionContext = true;
-      this.interactBtn.classList.remove('hidden');
-      this.interactLabelEl.textContent = states.actionLabel;
-    } else if (this.hasActionContext) {
-      this.hasActionContext = false;
-      this.interactBtn.classList.add('hidden');
-      this.interactBtn.classList.remove('active');
-      this.callbacks.onInteractHold(false);
+    if (states.ads !== this.lastAds) {
+      this.lastAds = states.ads;
+      this.adsBtn.classList.toggle('active', states.ads);
+    }
+    if (states.crouching !== this.lastCrouching) {
+      this.lastCrouching = states.crouching;
+      this.crouchBtn.classList.toggle('active', states.crouching);
+    }
+    if (states.nvg !== this.lastNvg) {
+      this.lastNvg = states.nvg;
+      this.nvgBtn.classList.toggle('active-green', states.nvg);
+    }
+    if (states.fragCount !== this.lastFragCount) {
+      this.lastFragCount = states.fragCount;
+      this.fragBadgeEl.textContent = String(states.fragCount);
+      this.fragBtn.classList.toggle('empty', states.fragCount <= 0);
+    }
+    if (states.utilCount !== this.lastUtilCount) {
+      this.lastUtilCount = states.utilCount;
+      this.utilBadgeEl.textContent = String(states.utilCount);
+      this.utilBtn.classList.toggle('empty', states.utilCount <= 0);
+    }
+    if (states.utilLabel !== this.lastUtilLabel) {
+      this.lastUtilLabel = states.utilLabel;
+      this.utilLabelEl.textContent = states.utilLabel.slice(0, 5);
+    }
+    if (states.actionLabel !== this.lastActionLabel) {
+      this.lastActionLabel = states.actionLabel;
+      if (states.actionLabel) {
+        this.hasActionContext = true;
+        this.interactBtn.classList.remove('hidden');
+        this.interactLabelEl.textContent = states.actionLabel;
+      } else if (this.hasActionContext) {
+        this.hasActionContext = false;
+        this.interactPointerId = null;
+        this.interactBtn.classList.add('hidden');
+        this.interactBtn.classList.remove('active');
+        this.callbacks.onInteractHold(false);
+      }
     }
   }
 
@@ -169,17 +201,27 @@ export class TouchControls {
   }
 
   public resetAllTouches(): void {
-    this.joyTouchId = null;
-    this.lookTouchId = null;
-    this.fireTouchId = null;
+    this.joyPointerId = null;
+    this.lookPointerId = null;
+    this.firePointerId = null;
+    this.interactPointerId = null;
+    for (const btn of this.buttonPointers.keys()) {
+      btn.classList.remove('pressed');
+    }
+    this.buttonPointers.clear();
+
     this.rawLookX = 0;
     this.rawLookY = 0;
     this.smoothLookX = 0;
     this.smoothLookY = 0;
+
     this.joystickBaseEl.classList.add('idle');
     this.joystickBaseEl.classList.remove('sprinting');
+    this.joystickBaseEl.style.left = '';
+    this.joystickBaseEl.style.top = '';
     this.joystickKnobEl.style.transform = 'translate(-50%, -50%)';
     this.joystickSprintBadgeEl.classList.add('hidden');
+
     this.fireBtn.classList.remove('pressed');
     this.interactBtn.classList.remove('active');
     this.callbacks.onMove(0, 0, false);
@@ -190,13 +232,13 @@ export class TouchControls {
   public update(dt: number): void {
     if (!this.touchEnabled || !this.gameplayActive) return;
 
-    // Exponential damping for responsive, jitter-free touch camera rotation
-    const blend = Math.min(1, dt * 36);
+    // Responsive exponential damping for jitter-free mobile camera look
+    const blend = Math.min(1, dt * 38);
     this.smoothLookX += (this.rawLookX - this.smoothLookX) * blend;
     this.smoothLookY += (this.rawLookY - this.smoothLookY) * blend;
 
-    const emitX = this.rawLookX * 0.72 + this.smoothLookX * 0.28;
-    const emitY = this.rawLookY * 0.72 + this.smoothLookY * 0.28;
+    const emitX = this.rawLookX * 0.76 + this.smoothLookX * 0.24;
+    const emitY = this.rawLookY * 0.76 + this.smoothLookY * 0.24;
 
     this.rawLookX = 0;
     this.rawLookY = 0;
@@ -204,187 +246,160 @@ export class TouchControls {
     this.smoothLookY *= Math.max(0, 1 - blend);
 
     if (Math.abs(emitX) > 0.001 || Math.abs(emitY) > 0.001) {
-      // Scale mobile pixel deltas into balanced camera yaw/pitch
-      const gain = 2.05 * this.touchSensitivity;
+      // Precision-to-flick sensitivity curve: accurate micro-aim, snappy turns
+      const mag = Math.hypot(emitX, emitY);
+      const accel = 1 + Math.min(0.6, mag * 0.024);
+      const gain = 2.0 * this.touchSensitivity * accel;
       this.callbacks.onLookDelta(emitX * gain, emitY * gain);
     }
   }
 
+  private tryCapture(el: HTMLElement, pointerId: number): void {
+    try {
+      el.setPointerCapture(pointerId);
+    } catch {
+      // Ignore if pointer already released or synthetic
+    }
+  }
+
+  private isTouchLike(e: PointerEvent): boolean {
+    return e.pointerType !== 'mouse';
+  }
+
   private bindEvents(): void {
-    // Enable touch controls automatically on first real touch event
+    // Enable touch controls automatically on first real touch/pen event
     window.addEventListener(
-      'touchstart',
-      () => {
-        if (!this.touchEnabled) {
-          this.touchEnabled = true;
-          this.syncVisibility();
-        }
-        this.callbacks.onFirstTouch();
-      },
-      { passive: true }
-    );
-
-    // Floating Virtual Joystick (Left zone)
-    this.leftZoneEl.addEventListener(
-      'touchstart',
-      (e: TouchEvent) => {
-        e.preventDefault();
-        if (this.joyTouchId !== null) return;
-        const touch = e.changedTouches[0];
-        if (!touch) return;
-        this.joyTouchId = touch.identifier;
-        this.joyOriginX = touch.clientX;
-        this.joyOriginY = touch.clientY;
-        this.joystickBaseEl.style.left = `${this.joyOriginX}px`;
-        this.joystickBaseEl.style.top = `${this.joyOriginY}px`;
-        this.joystickBaseEl.classList.remove('idle');
-        this.updateJoystickKnob(touch.clientX, touch.clientY);
-      },
-      { passive: false }
-    );
-
-    this.leftZoneEl.addEventListener(
-      'touchmove',
-      (e: TouchEvent) => {
-        e.preventDefault();
-        if (this.joyTouchId === null) return;
-        for (let i = 0; i < e.changedTouches.length; i++) {
-          const t = e.changedTouches[i];
-          if (t.identifier === this.joyTouchId) {
-            this.updateJoystickKnob(t.clientX, t.clientY);
-            break;
+      'pointerdown',
+      (e: PointerEvent) => {
+        if (e.pointerType === 'touch' || e.pointerType === 'pen') {
+          if (!this.touchEnabled) {
+            this.touchEnabled = true;
+            this.syncVisibility();
           }
+          this.callbacks.onFirstTouch();
         }
       },
-      { passive: false }
+      { passive: true, capture: true }
     );
 
-    const endJoystick = (e: TouchEvent): void => {
-      if (this.joyTouchId === null) return;
-      for (let i = 0; i < e.changedTouches.length; i++) {
-        if (e.changedTouches[i].identifier === this.joyTouchId) {
-          this.joyTouchId = null;
-          this.joystickBaseEl.classList.add('idle');
-          this.joystickBaseEl.classList.remove('sprinting');
-          this.joystickKnobEl.style.transform = 'translate(-50%, -50%)';
-          this.joystickSprintBadgeEl.classList.add('hidden');
-          this.callbacks.onMove(0, 0, false);
-          break;
-        }
-      }
+    // Clear all active pointers cleanly on resize / orientation / window blur
+    window.addEventListener('resize', () => this.resetAllTouches());
+    window.addEventListener('orientationchange', () => this.resetAllTouches());
+    window.addEventListener('blur', () => this.resetAllTouches());
+
+    // ---------------- LEFT FLOATING JOYSTICK ----------------
+    this.leftZoneEl.addEventListener('pointerdown', (e: PointerEvent) => {
+      if (!this.isTouchLike(e) || !this.gameplayActive) return;
+      e.preventDefault();
+      if (this.joyPointerId !== null) return;
+      this.joyPointerId = e.pointerId;
+      this.tryCapture(this.leftZoneEl, e.pointerId);
+
+      // Clamp origin slightly inward so floating ring never clips off screen edges
+      const pad = Math.min(this.maxRadius * 0.65, 36);
+      this.joyOriginX = Math.max(pad, Math.min(window.innerWidth * 0.45, e.clientX));
+      this.joyOriginY = Math.max(pad, Math.min(window.innerHeight - pad, e.clientY));
+      this.joystickBaseEl.style.left = `${this.joyOriginX}px`;
+      this.joystickBaseEl.style.top = `${this.joyOriginY}px`;
+      this.joystickBaseEl.classList.remove('idle');
+      this.updateJoystickKnob(e.clientX, e.clientY);
+    });
+
+    this.leftZoneEl.addEventListener('pointermove', (e: PointerEvent) => {
+      if (e.pointerId !== this.joyPointerId) return;
+      e.preventDefault();
+      this.updateJoystickKnob(e.clientX, e.clientY);
+    });
+
+    const endJoystick = (e: PointerEvent): void => {
+      if (e.pointerId !== this.joyPointerId) return;
+      this.joyPointerId = null;
+      this.joystickBaseEl.classList.add('idle');
+      this.joystickBaseEl.classList.remove('sprinting');
+      this.joystickBaseEl.style.left = '';
+      this.joystickBaseEl.style.top = '';
+      this.joystickKnobEl.style.transform = 'translate(-50%, -50%)';
+      this.joystickSprintBadgeEl.classList.add('hidden');
+      this.callbacks.onMove(0, 0, false);
     };
-    this.leftZoneEl.addEventListener('touchend', endJoystick, { passive: false });
-    this.leftZoneEl.addEventListener('touchcancel', endJoystick, { passive: false });
+    this.leftZoneEl.addEventListener('pointerup', endJoystick);
+    this.leftZoneEl.addEventListener('pointercancel', endJoystick);
+    this.leftZoneEl.addEventListener('lostpointercapture', endJoystick);
 
-    // Right Camera Look Zone
-    this.rightLookZoneEl.addEventListener(
-      'touchstart',
-      (e: TouchEvent) => {
-        e.preventDefault();
-        if (this.lookTouchId !== null) return;
-        const t = e.changedTouches[0];
-        if (!t) return;
-        this.lookTouchId = t.identifier;
-        this.lookLastX = t.clientX;
-        this.lookLastY = t.clientY;
-      },
-      { passive: false }
-    );
+    // ---------------- RIGHT CAMERA LOOK ZONE ----------------
+    this.rightLookZoneEl.addEventListener('pointerdown', (e: PointerEvent) => {
+      if (!this.isTouchLike(e) || !this.gameplayActive) return;
+      e.preventDefault();
+      if (this.lookPointerId !== null) return;
+      this.lookPointerId = e.pointerId;
+      this.lookLastX = e.clientX;
+      this.lookLastY = e.clientY;
+      this.tryCapture(this.rightLookZoneEl, e.pointerId);
+    });
 
-    this.rightLookZoneEl.addEventListener(
-      'touchmove',
-      (e: TouchEvent) => {
-        e.preventDefault();
-        if (this.lookTouchId === null) return;
-        for (let i = 0; i < e.changedTouches.length; i++) {
-          const t = e.changedTouches[i];
-          if (t.identifier === this.lookTouchId) {
-            const dx = t.clientX - this.lookLastX;
-            const dy = t.clientY - this.lookLastY;
-            this.lookLastX = t.clientX;
-            this.lookLastY = t.clientY;
-            this.rawLookX += dx;
-            this.rawLookY += dy;
-            break;
-          }
-        }
-      },
-      { passive: false }
-    );
+    this.rightLookZoneEl.addEventListener('pointermove', (e: PointerEvent) => {
+      if (e.pointerId !== this.lookPointerId) return;
+      e.preventDefault();
+      const dx = e.clientX - this.lookLastX;
+      const dy = e.clientY - this.lookLastY;
+      this.lookLastX = e.clientX;
+      this.lookLastY = e.clientY;
+      this.rawLookX += dx;
+      this.rawLookY += dy;
+    });
 
-    const endLook = (e: TouchEvent): void => {
-      if (this.lookTouchId === null) return;
-      for (let i = 0; i < e.changedTouches.length; i++) {
-        if (e.changedTouches[i].identifier === this.lookTouchId) {
-          this.lookTouchId = null;
-          break;
-        }
-      }
+    const endLook = (e: PointerEvent): void => {
+      if (e.pointerId !== this.lookPointerId) return;
+      this.lookPointerId = null;
     };
-    this.rightLookZoneEl.addEventListener('touchend', endLook, { passive: false });
-    this.rightLookZoneEl.addEventListener('touchcancel', endLook, { passive: false });
+    this.rightLookZoneEl.addEventListener('pointerup', endLook);
+    this.rightLookZoneEl.addEventListener('pointercancel', endLook);
+    this.rightLookZoneEl.addEventListener('lostpointercapture', endLook);
 
-    // Primary FIRE Button (supports dragging finger while holding FIRE to track moving targets!)
-    this.fireBtn.addEventListener(
-      'touchstart',
-      (e: TouchEvent) => {
-        e.preventDefault();
-        e.stopPropagation();
-        if (this.fireTouchId !== null) return;
-        const t = e.changedTouches[0];
-        if (!t) return;
-        this.fireTouchId = t.identifier;
-        this.fireLastX = t.clientX;
-        this.fireLastY = t.clientY;
-        this.fireBtn.classList.add('pressed');
-        this.callbacks.onFireChange(true);
-      },
-      { passive: false }
-    );
-
-    this.fireBtn.addEventListener(
-      'touchmove',
-      (e: TouchEvent) => {
-        e.preventDefault();
-        e.stopPropagation();
-        if (this.fireTouchId === null) return;
-        for (let i = 0; i < e.changedTouches.length; i++) {
-          const t = e.changedTouches[i];
-          if (t.identifier === this.fireTouchId) {
-            const dx = t.clientX - this.fireLastX;
-            const dy = t.clientY - this.fireLastY;
-            this.fireLastX = t.clientX;
-            this.fireLastY = t.clientY;
-            this.rawLookX += dx;
-            this.rawLookY += dy;
-            break;
-          }
-        }
-      },
-      { passive: false }
-    );
-
-    const endFire = (e: TouchEvent): void => {
+    // ---------------- PRIMARY FIRE BUTTON (WITH DRAG-TO-AIM) ----------------
+    this.fireBtn.addEventListener('pointerdown', (e: PointerEvent) => {
+      if (!this.isTouchLike(e) || !this.gameplayActive) return;
       e.preventDefault();
       e.stopPropagation();
-      if (this.fireTouchId === null) return;
-      for (let i = 0; i < e.changedTouches.length; i++) {
-        if (e.changedTouches[i].identifier === this.fireTouchId) {
-          this.fireTouchId = null;
-          this.fireBtn.classList.remove('pressed');
-          this.callbacks.onFireChange(false);
-          break;
-        }
-      }
-    };
-    this.fireBtn.addEventListener('touchend', endFire, { passive: false });
-    this.fireBtn.addEventListener('touchcancel', endFire, { passive: false });
+      if (this.firePointerId !== null) return;
+      this.firePointerId = e.pointerId;
+      this.fireLastX = e.clientX;
+      this.fireLastY = e.clientY;
+      this.tryCapture(this.fireBtn, e.pointerId);
+      this.fireBtn.classList.add('pressed');
+      this.callbacks.onFireChange(true);
+    });
 
-    // Simple Tap Buttons
+    this.fireBtn.addEventListener('pointermove', (e: PointerEvent) => {
+      if (e.pointerId !== this.firePointerId) return;
+      e.preventDefault();
+      e.stopPropagation();
+      const dx = e.clientX - this.fireLastX;
+      const dy = e.clientY - this.fireLastY;
+      this.fireLastX = e.clientX;
+      this.fireLastY = e.clientY;
+      this.rawLookX += dx;
+      this.rawLookY += dy;
+    });
+
+    const endFire = (e: PointerEvent): void => {
+      if (e.pointerId !== this.firePointerId) return;
+      e.preventDefault();
+      e.stopPropagation();
+      this.firePointerId = null;
+      this.fireBtn.classList.remove('pressed');
+      this.callbacks.onFireChange(false);
+    };
+    this.fireBtn.addEventListener('pointerup', endFire);
+    this.fireBtn.addEventListener('pointercancel', endFire);
+    this.fireBtn.addEventListener('lostpointercapture', endFire);
+
+    // ---------------- TACTICAL ACTION BUTTONS ----------------
     this.bindTap(this.adsBtn, () => this.callbacks.onAdsToggle());
     this.bindTap(this.jumpBtn, () => this.callbacks.onJump());
     this.bindTap(this.crouchBtn, () => {
       const crouched = this.callbacks.onCrouchToggle();
+      this.lastCrouching = crouched;
       this.crouchBtn.classList.toggle('active', crouched);
     });
     this.bindTap(this.reloadBtn, () => this.callbacks.onReload());
@@ -394,46 +409,54 @@ export class TouchControls {
     this.bindTap(this.nvgBtn, () => this.callbacks.onToggleNvg());
     this.bindTap(this.pauseBtn, () => this.callbacks.onPause());
 
-    // Contextual Interact Button (Tap OR Hold)
-    this.interactBtn.addEventListener(
-      'touchstart',
-      (e: TouchEvent) => {
-        e.preventDefault();
-        e.stopPropagation();
-        this.interactBtn.classList.add('active');
-        this.callbacks.onInteractTap();
-        this.callbacks.onInteractHold(true);
-      },
-      { passive: false }
-    );
-    const endInteract = (e: TouchEvent): void => {
+    // ---------------- CONTEXTUAL INTERACT BUTTON (TAP OR HOLD) ----------------
+    this.interactBtn.addEventListener('pointerdown', (e: PointerEvent) => {
+      if (!this.isTouchLike(e) || !this.gameplayActive) return;
       e.preventDefault();
       e.stopPropagation();
+      if (this.interactPointerId !== null) return;
+      this.interactPointerId = e.pointerId;
+      this.tryCapture(this.interactBtn, e.pointerId);
+      this.interactBtn.classList.add('active');
+      this.callbacks.onInteractTap();
+      this.callbacks.onInteractHold(true);
+    });
+
+    const endInteract = (e: PointerEvent): void => {
+      if (e.pointerId !== this.interactPointerId) return;
+      e.preventDefault();
+      e.stopPropagation();
+      this.interactPointerId = null;
       this.interactBtn.classList.remove('active');
       this.callbacks.onInteractHold(false);
     };
-    this.interactBtn.addEventListener('touchend', endInteract, { passive: false });
-    this.interactBtn.addEventListener('touchcancel', endInteract, { passive: false });
+    this.interactBtn.addEventListener('pointerup', endInteract);
+    this.interactBtn.addEventListener('pointercancel', endInteract);
+    this.interactBtn.addEventListener('lostpointercapture', endInteract);
   }
 
   private bindTap(el: HTMLElement, fn: () => void): void {
-    el.addEventListener(
-      'touchstart',
-      (e: TouchEvent) => {
-        e.preventDefault();
-        e.stopPropagation();
-        el.classList.add('pressed');
-        fn();
-      },
-      { passive: false }
-    );
-    const release = (e: TouchEvent): void => {
+    el.addEventListener('pointerdown', (e: PointerEvent) => {
+      if (!this.isTouchLike(e) || !this.gameplayActive) return;
       e.preventDefault();
       e.stopPropagation();
+      if (this.buttonPointers.has(el)) return;
+      this.buttonPointers.set(el, e.pointerId);
+      this.tryCapture(el, e.pointerId);
+      el.classList.add('pressed');
+      fn();
+    });
+
+    const release = (e: PointerEvent): void => {
+      if (this.buttonPointers.get(el) !== e.pointerId) return;
+      e.preventDefault();
+      e.stopPropagation();
+      this.buttonPointers.delete(el);
       el.classList.remove('pressed');
     };
-    el.addEventListener('touchend', release, { passive: false });
-    el.addEventListener('touchcancel', release, { passive: false });
+    el.addEventListener('pointerup', release);
+    el.addEventListener('pointercancel', release);
+    el.addEventListener('lostpointercapture', release);
   }
 
   private updateJoystickKnob(clientX: number, clientY: number): void {
@@ -461,8 +484,9 @@ export class TouchControls {
     }
 
     const rescaled = (normMag - 0.12) / 0.88;
-    const ux = (clampedX / Math.max(1, Math.min(dist, maxR))) * rescaled;
-    const uy = (-clampedY / Math.max(1, Math.min(dist, maxR))) * rescaled;
+    const clampedDist = Math.max(1, Math.min(dist, maxR));
+    const ux = (clampedX / clampedDist) * rescaled;
+    const uy = (-clampedY / clampedDist) * rescaled;
     const autoSprint = normMag >= 0.8 && uy > 0.35;
 
     this.joystickBaseEl.classList.toggle('sprinting', autoSprint);
