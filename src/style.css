@@ -2357,33 +2357,47 @@ body {
   inset: -4%;
   background-size: cover;
   background-position: center;
-  filter: contrast(1.1) brightness(0.75) saturate(0.88);
-  animation: splashZoom 2.6s ease-out forwards;
+  filter: contrast(1.08) brightness(0.84) saturate(0.92);
+  animation: splashZoom 5.6s cubic-bezier(0.22, 1, 0.36, 1) forwards;
 }
 
 @keyframes splashZoom {
   0% {
     transform: scale(1.0);
-    opacity: 0.4;
+    opacity: 0;
+  }
+  16% {
+    opacity: 0.94;
   }
   100% {
-    transform: scale(1.08);
-    opacity: 0.86;
+    transform: scale(1.085);
+    opacity: 0.94;
   }
 }
 
 .splash-vignette {
   position: absolute;
   inset: 0;
+  pointer-events: none;
   background:
-    radial-gradient(ellipse 68% 68% at 50% 50%, rgba(7, 8, 12, 0.68) 0%, rgba(6, 7, 10, 0.56) 55%, rgba(4, 5, 8, 0.94) 100%),
-    linear-gradient(180deg, rgba(6, 7, 10, 0.72) 0%, transparent 28%, transparent 72%, rgba(6, 7, 10, 0.92) 100%);
+    radial-gradient(ellipse 72% 72% at 50% 48%, rgba(7, 8, 12, 0.14) 0%, rgba(6, 7, 10, 0.42) 58%, rgba(4, 5, 8, 0.88) 100%),
+    linear-gradient(180deg, rgba(6, 7, 10, 0.46) 0%, transparent 25%, transparent 70%, rgba(6, 7, 10, 0.88) 100%);
+}
+
+.splash-embers-canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  z-index: 1;
+  pointer-events: none;
 }
 
 .splash-scanlines {
   position: absolute;
   inset: 0;
-  opacity: 0.16;
+  z-index: 2;
+  opacity: 0.14;
   pointer-events: none;
   background-image: repeating-linear-gradient(
     0deg,
@@ -2394,73 +2408,85 @@ body {
   );
 }
 
-.splash-center {
-  position: relative;
-  z-index: 2;
+.splash-loader-wrap {
+  position: absolute;
+  left: 50%;
+  bottom: max(clamp(22px, 6.5dvh, 52px), env(safe-area-inset-bottom, 0px));
+  transform: translate(-50%, 10px);
+  z-index: 3;
+  width: min(340px, 76dvw);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.36s cubic-bezier(0.22, 1, 0.36, 1), transform 0.36s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.splash-loader-wrap.active {
+  opacity: 1;
+  transform: translate(-50%, 0);
+}
+
+.splash-loader-wrap.complete {
+  opacity: 0;
+  transform: translate(-50%, -6px);
+}
+
+.splash-loader-head {
   display: flex;
-  flex-direction: column;
-  align-items: center;
-  text-align: center;
-  width: min(560px, 88dvw);
-  animation: splashReveal 0.8s cubic-bezier(0.22, 1, 0.36, 1) forwards;
-}
-
-@keyframes splashReveal {
-  0% {
-    opacity: 0;
-    transform: translateY(8px) scale(0.97);
-  }
-  100% {
-    opacity: 1;
-    transform: translateY(0) scale(1);
-  }
-}
-
-.splash-eyebrow {
-  font-size: clamp(9px, 1.8dvh, 11px);
-  letter-spacing: 0.36em;
+  align-items: baseline;
+  justify-content: space-between;
+  margin-bottom: 6px;
+  font-size: clamp(9px, 1.7dvh, 11px);
   font-weight: 800;
-  color: var(--crimson-bright);
-  text-shadow: 0 0 12px rgba(220, 38, 38, 0.65);
-  margin-bottom: 4px;
+  letter-spacing: 0.24em;
+  color: rgba(226, 232, 240, 0.88);
+  text-shadow: 0 2px 8px rgba(0, 0, 0, 0.95);
 }
 
-.splash-tagline {
-  margin-top: 2px;
-  font-size: clamp(9px, 1.9dvh, 11px);
-  font-weight: 800;
-  letter-spacing: 0.36em;
-  color: rgba(236, 240, 245, 0.86);
+.splash-loader-pct {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  color: #ff4757;
+  font-weight: 900;
+  letter-spacing: 0.12em;
 }
 
 .splash-loader {
-  margin-top: clamp(14px, 3dvh, 22px);
-  width: min(240px, 60dvw);
-  height: 2px;
-  background: rgba(255, 255, 255, 0.14);
+  width: 100%;
+  height: 5px;
+  padding: 1px;
+  background: linear-gradient(180deg, rgba(16, 18, 24, 0.92), rgba(32, 36, 44, 0.92));
+  border: 1px solid rgba(148, 163, 184, 0.34);
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.72), inset 0 1px 2px rgba(0, 0, 0, 0.85);
   overflow: hidden;
 }
 
 .splash-loader-fill {
   height: 100%;
   width: 0%;
-  background: linear-gradient(90deg, #991b1b, #ff2a38);
+  background: linear-gradient(90deg, #7f1d1d 0%, #dc2626 55%, #ff4d5a 90%, #fecaca 100%);
   box-shadow: 0 0 12px rgba(255, 42, 56, 0.9);
-  animation: splashLoadProgress 1.75s cubic-bezier(0.32, 0, 0.2, 1) forwards;
+  transition: width 0.06s linear;
 }
 
-@keyframes splashLoadProgress {
-  0% { width: 0%; }
-  100% { width: 100%; }
-}
-
-/* ---------------- ENTRY SCREEN POLISH, HOME HERO & MUSIC UI ---------------- */
+/* ---------------- ENTRY SCREEN POLISH & LIVE LOGO ---------------- */
 .home-screen {
   flex-direction: column;
   justify-content: space-between;
   align-items: stretch;
   overflow: hidden;
   background: #07080b;
+}
+
+.home-screen .home-hero,
+.home-screen .home-bottom-bar {
+  opacity: 0;
+  transform: translateY(10px);
+  transition: opacity 0.65s cubic-bezier(0.22, 1, 0.36, 1), transform 0.65s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.home-screen.home-revealed .home-hero,
+.home-screen.home-revealed .home-bottom-bar {
+  opacity: 1;
+  transform: translateY(0);
 }
 
 .menu-kenburns {
@@ -2594,7 +2620,7 @@ body {
   background: rgba(28, 22, 26, 0.9);
 }
 
-/* Home Center Hero + Tactical SVG/CSS Logo */
+/* Home Center Hero + Live Tactical SVG/CSS Logo */
 .home-hero {
   position: relative;
   z-index: 4;
@@ -2604,27 +2630,68 @@ body {
   justify-content: center;
   text-align: center;
   margin: auto 0;
-  padding: clamp(4px, 1.5dvh, 16px) 12px;
+  padding: clamp(8px, 2dvh, 20px) 12px;
 }
 
-.home-eyebrow {
-  margin-bottom: clamp(2px, 0.8dvh, 8px);
-  font-size: clamp(9px, 1.7dvh, 11px);
-  letter-spacing: 0.34em;
+.nm-logo-stage {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: clamp(290px, 68dvw, 680px);
+  max-height: clamp(96px, 28dvh, 190px);
+}
+
+.nm-logo-aura {
+  position: absolute;
+  inset: -14% -8%;
+  pointer-events: none;
+  background: radial-gradient(ellipse 62% 56% at 50% 52%, rgba(220, 38, 38, 0.34) 0%, rgba(185, 28, 28, 0.14) 48%, transparent 76%);
+  filter: blur(12px);
+  animation: nmAuraPulse 3.6s ease-in-out infinite alternate;
+}
+
+@keyframes nmAuraPulse {
+  0% {
+    opacity: 0.52;
+    transform: scale(0.96);
+  }
+  100% {
+    opacity: 0.96;
+    transform: scale(1.04);
+  }
+}
+
+.nm-logo-sparks {
+  position: absolute;
+  inset: -18% -10%;
+  width: 120%;
+  height: 136%;
+  pointer-events: none;
+  z-index: 2;
 }
 
 .nm-logo {
+  position: relative;
+  z-index: 1;
   margin: 0;
   display: flex;
   justify-content: center;
   align-items: center;
-  width: clamp(260px, 58dvw, 600px);
-  max-height: clamp(82px, 24dvh, 162px);
+  width: 100%;
+  max-height: inherit;
+  animation: nmLogoBreathe 4.6s ease-in-out infinite alternate;
 }
 
-.nm-logo-splash {
-  width: clamp(250px, 56dvw, 560px);
-  max-height: clamp(80px, 23dvh, 152px);
+@keyframes nmLogoBreathe {
+  0% {
+    transform: scale(1) translateY(0px);
+    filter: drop-shadow(0 0 12px rgba(220, 38, 38, 0.28));
+  }
+  100% {
+    transform: scale(1.022) translateY(-2px);
+    filter: drop-shadow(0 0 22px rgba(255, 42, 56, 0.55));
+  }
 }
 
 .nm-logo-svg {
@@ -2635,23 +2702,23 @@ body {
 }
 
 .nm-svg-text {
-  font-family: 'Impact', 'Arial Black', 'Segoe UI', system-ui, sans-serif;
-  font-size: 94px;
+  font-family: 'Impact', 'Bahnschrift SemiCondensed', 'Arial Narrow', 'Roboto Condensed', 'Arial Black', sans-serif;
+  font-size: 102px;
   font-weight: 900;
-  letter-spacing: 0.08em;
+  letter-spacing: 0.09em;
 }
 
 .menu-tagline-inline {
-  margin-top: clamp(4px, 1dvh, 10px);
-  font-size: clamp(9px, 1.8dvh, 11px);
+  margin-top: clamp(6px, 1.2dvh, 12px);
+  font-size: clamp(9px, 1.8dvh, 12px);
   font-weight: 800;
-  letter-spacing: 0.34em;
-  color: rgba(236, 240, 245, 0.88);
-  text-shadow: 0 2px 10px rgba(0, 0, 0, 0.95);
+  letter-spacing: 0.36em;
+  color: rgba(236, 240, 245, 0.9);
+  text-shadow: 0 2px 12px rgba(0, 0, 0, 0.96);
 }
 
 .home-cta-wrap {
-  margin-top: clamp(14px, 3.4dvh, 30px);
+  margin-top: clamp(16px, 3.8dvh, 34px);
 }
 
 .btn-play-hero {
@@ -2659,15 +2726,30 @@ body {
   align-items: center;
   justify-content: center;
   gap: 14px;
-  min-width: clamp(190px, 28dvw, 280px);
-  padding: clamp(12px, 2.2dvh, 17px) clamp(26px, 4vw, 42px);
-  font-size: clamp(15px, 2.6dvh, 19px);
-  letter-spacing: 0.34em;
-  background: linear-gradient(180deg, rgba(165, 24, 28, 0.72) 0%, rgba(42, 10, 14, 0.94) 100%);
+  min-width: clamp(200px, 30dvw, 290px);
+  padding: clamp(12px, 2.3dvh, 17px) clamp(28px, 4.5vw, 46px);
+  font-size: clamp(15px, 2.7dvh, 20px);
+  font-weight: 900;
+  letter-spacing: 0.36em;
+  background: linear-gradient(180deg, rgba(185, 28, 32, 0.82) 0%, rgba(56, 11, 16, 0.96) 100%);
   border: 1.5px solid var(--crimson-bright);
   box-shadow:
-    0 0 28px rgba(220, 38, 38, 0.45),
-    inset 0 0 18px rgba(255, 42, 56, 0.24);
+    0 0 28px rgba(220, 38, 38, 0.52),
+    inset 0 0 18px rgba(255, 42, 56, 0.28);
+  animation: startBtnPulse 2.8s ease-in-out infinite alternate;
+}
+
+@keyframes startBtnPulse {
+  0% {
+    box-shadow:
+      0 0 20px rgba(220, 38, 38, 0.42),
+      inset 0 0 14px rgba(255, 42, 56, 0.22);
+  }
+  100% {
+    box-shadow:
+      0 0 36px rgba(255, 42, 56, 0.72),
+      inset 0 0 22px rgba(255, 68, 80, 0.34);
+  }
 }
 
 .btn-play-chevron {

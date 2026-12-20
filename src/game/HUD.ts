@@ -168,18 +168,28 @@ export class HUD {
   private readonly musicMuteToggle: HTMLInputElement;
   private readonly musicTrackNameEl: HTMLElement;
   private readonly customMusicInput: HTMLInputElement;
-  private readonly menuAudioUnlockBtn: HTMLElement;
-  private readonly menuAudioPillTextEl: HTMLElement;
-  private readonly menuMuteBtn: HTMLElement;
-  private readonly menuMuteIconOnEl: HTMLElement;
-  private readonly menuMuteIconOffEl: HTMLElement;
-  private readonly menuMuteLabelEl: HTMLElement;
   private readonly hudMuteBtn: HTMLElement;
   private readonly hudMuteIconOnEl: HTMLElement;
   private readonly hudMuteIconOffEl: HTMLElement;
   private readonly menuKenburnsEl: HTMLElement;
   private readonly menuEmbersCanvas: HTMLCanvasElement;
   private readonly menuEmbersCtx: CanvasRenderingContext2D | null;
+  private readonly splashEmbersCanvas: HTMLCanvasElement;
+  private readonly splashEmbersCtx: CanvasRenderingContext2D | null;
+  private readonly logoSparksCanvas: HTMLCanvasElement;
+  private readonly logoSparksCtx: CanvasRenderingContext2D | null;
+  private readonly splashLoaderWrapEl: HTMLElement;
+  private readonly splashLoaderFillEl: HTMLElement;
+  private readonly splashLoaderPctEl: HTMLElement;
+  private readonly logoSparks: {
+    x: number;
+    y: number;
+    vx: number;
+    vy: number;
+    size: number;
+    alpha: number;
+    phase: number;
+  }[] = [];
   private readonly menuEmbers: {
     x: number;
     y: number;
@@ -412,18 +422,19 @@ export class HUD {
     this.musicMuteToggle = this.requireEl('music-mute-toggle') as HTMLInputElement;
     this.musicTrackNameEl = this.requireEl('music-track-name');
     this.customMusicInput = this.requireEl('custom-music-input') as HTMLInputElement;
-    this.menuAudioUnlockBtn = this.requireEl('menu-audio-unlock');
-    this.menuAudioPillTextEl = this.requireEl('menu-audio-pill-text');
-    this.menuMuteBtn = this.requireEl('menu-music-mute-btn');
-    this.menuMuteIconOnEl = this.requireEl('menu-mute-icon-on');
-    this.menuMuteIconOffEl = this.requireEl('menu-mute-icon-off');
-    this.menuMuteLabelEl = this.requireEl('menu-mute-label');
     this.hudMuteBtn = this.requireEl('hud-music-mute-btn');
     this.hudMuteIconOnEl = this.requireEl('hud-mute-icon-on');
     this.hudMuteIconOffEl = this.requireEl('hud-mute-icon-off');
     this.menuKenburnsEl = this.requireEl('menu-kenburns-bg');
     this.menuEmbersCanvas = this.requireEl('menu-embers-canvas') as HTMLCanvasElement;
     this.menuEmbersCtx = this.menuEmbersCanvas.getContext('2d');
+    this.splashEmbersCanvas = this.requireEl('splash-embers-canvas') as HTMLCanvasElement;
+    this.splashEmbersCtx = this.splashEmbersCanvas.getContext('2d');
+    this.logoSparksCanvas = this.requireEl('logo-sparks-canvas') as HTMLCanvasElement;
+    this.logoSparksCtx = this.logoSparksCanvas.getContext('2d');
+    this.splashLoaderWrapEl = this.requireEl('splash-loader-wrap');
+    this.splashLoaderFillEl = this.requireEl('splash-loader-fill');
+    this.splashLoaderPctEl = this.requireEl('splash-loader-pct');
     this.initMenuEmbers();
     this.initMenuBackgroundAndSplash(callbacks.onAudioUnlockGesture);
 
@@ -518,17 +529,11 @@ export class HUD {
     this.syncSettingsLabels(saved);
     callbacks.onSettingsChange(saved);
 
-    // Subtle UI Hover / Tap SFX + First-gesture Audio Unlock on Menu
+    // Subtle UI Hover / Tap SFX + Silent First-gesture Audio Unlock on Menu
     const onMenuGesture = (): void => {
       callbacks.onAudioUnlockGesture();
-      this.setMenuAudioUnlocked(true);
     };
     this.menuOverlayEl.addEventListener('pointerdown', onMenuGesture, { passive: true });
-    this.menuAudioUnlockBtn.addEventListener('click', (e) => {
-      e.stopPropagation();
-      onMenuGesture();
-      callbacks.onUiClick();
-    });
 
     const attachUiSfx = (container: HTMLElement): void => {
       container.addEventListener('pointerover', (e) => {
@@ -551,15 +556,10 @@ export class HUD {
     attachUiSfx(this.creditsModalEl);
     attachUiSfx(this.pauseOverlayEl);
 
-    this.menuMuteBtn.addEventListener('click', () => {
-      this.toggleMusicMute();
-    });
-
     const onHudMuteTap = (e: Event): void => {
       e.preventDefault();
       e.stopPropagation();
       callbacks.onAudioUnlockGesture();
-      this.setMenuAudioUnlocked(true);
       this.toggleMusicMute();
       callbacks.onUiClick();
     };
@@ -573,7 +573,6 @@ export class HUD {
       // Ignore synthetic click immediately after touchstart
       if ((e as PointerEvent).pointerType === 'touch') return;
       callbacks.onAudioUnlockGesture();
-      this.setMenuAudioUnlocked(true);
       this.toggleMusicMute();
       callbacks.onUiClick();
     });
@@ -1167,11 +1166,6 @@ export class HUD {
     this.qualityHighBtn.classList.toggle('active', settings.quality === 'high');
     this.fpsCounterEl.classList.toggle('hidden', !settings.showFps);
 
-    this.menuMuteBtn.classList.toggle('muted', settings.musicMuted);
-    this.menuMuteIconOnEl.classList.toggle('hidden', settings.musicMuted);
-    this.menuMuteIconOffEl.classList.toggle('hidden', !settings.musicMuted);
-    this.menuMuteLabelEl.textContent = settings.musicMuted ? 'MUTED' : 'MUSIC ON';
-
     this.hudMuteBtn.classList.toggle('muted', settings.musicMuted);
     this.hudMuteIconOnEl.classList.toggle('hidden', settings.musicMuted);
     this.hudMuteIconOffEl.classList.toggle('hidden', !settings.musicMuted);
@@ -1179,13 +1173,6 @@ export class HUD {
 
   public setMusicTrackLabel(label: string): void {
     this.musicTrackNameEl.textContent = label;
-  }
-
-  public setMenuAudioUnlocked(unlocked: boolean): void {
-    this.menuAudioUnlockBtn.classList.toggle('unlocked', unlocked);
-    this.menuAudioPillTextEl.textContent = unlocked
-      ? 'AUDIO READY'
-      : 'TAP TO ENABLE AUDIO';
   }
 
   private initMenuBackgroundAndSplash(onAudioUnlock: () => void): void {
@@ -1196,26 +1183,47 @@ export class HUD {
     this.menuKenburnsEl.style.backgroundImage = "url('./images/home.png')";
     this.menuKenburnsEl.classList.remove('hidden');
 
-    let dismissed = false;
-    const dismissSplash = (fromUserTap: boolean): void => {
-      if (fromUserTap) {
-        onAudioUnlock();
-        this.setMenuAudioUnlocked(true);
-      }
-      if (dismissed) return;
-      dismissed = true;
-      this.splashScreenEl.classList.add('fade-out');
-      window.setTimeout(() => {
-        this.splashScreenEl.classList.add('hidden');
-      }, 650);
-    };
-
+    // Silent audio unlock on very first tap anywhere during splash
     this.splashScreenEl.addEventListener(
       'pointerdown',
-      () => dismissSplash(true),
+      () => onAudioUnlock(),
       { passive: true }
     );
-    window.setTimeout(() => dismissSplash(false), 1850);
+
+    // Step A (0-5s): pure fullscreen home.png + subtle zoom + embers
+    // Step B (at 5s): reveal sleek crimson/metallic loader filling 0% -> 100%
+    // Step C (at 100%): fade out loader & splash, reveal Home screen with animated logo + START button
+    const SPLASH_ART_MS = 5000;
+    const LOADER_DURATION_MS = 1600;
+
+    window.setTimeout(() => {
+      this.splashLoaderWrapEl.classList.add('active');
+      const loadStart = performance.now();
+
+      const stepLoader = (now: number): void => {
+        const t = Math.min(1, (now - loadStart) / LOADER_DURATION_MS);
+        const eased = 1 - Math.pow(1 - t, 2.1);
+        const pct = Math.min(100, Math.round(eased * 100));
+        this.splashLoaderFillEl.style.width = `${pct}%`;
+        this.splashLoaderPctEl.textContent = `${pct}%`;
+
+        if (t < 1) {
+          requestAnimationFrame(stepLoader);
+          return;
+        }
+
+        window.setTimeout(() => {
+          this.splashLoaderWrapEl.classList.add('complete');
+          this.menuOverlayEl.classList.add('home-revealed');
+          this.splashScreenEl.classList.add('fade-out');
+          window.setTimeout(() => {
+            this.splashScreenEl.classList.add('hidden');
+          }, 650);
+        }, 200);
+      };
+
+      requestAnimationFrame(stepLoader);
+    }, SPLASH_ART_MS);
   }
 
   private initMenuEmbers(): void {
@@ -1232,30 +1240,24 @@ export class HUD {
         phase: Math.random() * Math.PI * 2,
       });
     }
+
+    for (let i = 0; i < 26; i++) {
+      this.logoSparks.push({
+        x: 0.08 + Math.random() * 0.84,
+        y: 0.2 + Math.random() * 0.72,
+        vx: (Math.random() - 0.28) * 0.08,
+        vy: -(0.08 + Math.random() * 0.14),
+        size: 1.1 + Math.random() * 2.2,
+        alpha: 0.45 + Math.random() * 0.52,
+        phase: Math.random() * Math.PI * 2,
+      });
+    }
   }
 
-  public updateMenuEmbers(dt: number, elapsed: number): void {
-    const ctx = this.menuEmbersCtx;
-    if (!ctx) return;
-
-    const w = window.innerWidth;
-    const h = window.innerHeight;
-    if (this.menuEmbersCanvas.width !== w || this.menuEmbersCanvas.height !== h) {
-      this.menuEmbersCanvas.width = w;
-      this.menuEmbersCanvas.height = h;
-    }
-
+  private drawEmberField(ctx: CanvasRenderingContext2D, w: number, h: number, elapsed: number): void {
     ctx.clearRect(0, 0, w, h);
     for (let i = 0; i < this.menuEmbers.length; i++) {
       const p = this.menuEmbers[i];
-      p.x += (p.vx + Math.sin(elapsed * 0.8 + p.phase) * 0.008) * dt;
-      p.y += p.vy * dt;
-
-      if (p.y < -0.04) p.y = 1.04;
-      if (p.y > 1.04) p.y = -0.04;
-      if (p.x < -0.04) p.x = 1.04;
-      if (p.x > 1.04) p.x = -0.04;
-
       const px = p.x * w;
       const py = p.y * h;
       const flicker = p.ember ? 0.65 + 0.35 * Math.sin(elapsed * 7 + p.phase) : 1;
@@ -1275,6 +1277,75 @@ export class HUD {
       }
     }
     ctx.shadowBlur = 0;
+  }
+
+  public updateMenuEmbers(dt: number, elapsed: number): void {
+    const w = window.innerWidth;
+    const h = window.innerHeight;
+
+    for (let i = 0; i < this.menuEmbers.length; i++) {
+      const p = this.menuEmbers[i];
+      p.x += (p.vx + Math.sin(elapsed * 0.8 + p.phase) * 0.008) * dt;
+      p.y += p.vy * dt;
+
+      if (p.y < -0.04) p.y = 1.04;
+      if (p.y > 1.04) p.y = -0.04;
+      if (p.x < -0.04) p.x = 1.04;
+      if (p.x > 1.04) p.x = -0.04;
+    }
+
+    if (this.splashEmbersCtx && !this.splashScreenEl.classList.contains('hidden')) {
+      if (this.splashEmbersCanvas.width !== w || this.splashEmbersCanvas.height !== h) {
+        this.splashEmbersCanvas.width = w;
+        this.splashEmbersCanvas.height = h;
+      }
+      this.drawEmberField(this.splashEmbersCtx, w, h, elapsed);
+    }
+
+    if (this.menuEmbersCtx) {
+      if (this.menuEmbersCanvas.width !== w || this.menuEmbersCanvas.height !== h) {
+        this.menuEmbersCanvas.width = w;
+        this.menuEmbersCanvas.height = h;
+      }
+      this.drawEmberField(this.menuEmbersCtx, w, h, elapsed);
+    }
+
+    if (this.logoSparksCtx && this.menuOverlayEl.classList.contains('home-revealed')) {
+      const lw = Math.max(240, Math.round(this.logoSparksCanvas.clientWidth || 560));
+      const lh = Math.max(100, Math.round(this.logoSparksCanvas.clientHeight || 190));
+      if (this.logoSparksCanvas.width !== lw || this.logoSparksCanvas.height !== lh) {
+        this.logoSparksCanvas.width = lw;
+        this.logoSparksCanvas.height = lh;
+      }
+
+      const lctx = this.logoSparksCtx;
+      lctx.clearRect(0, 0, lw, lh);
+      for (let i = 0; i < this.logoSparks.length; i++) {
+        const s = this.logoSparks[i];
+        s.x += (s.vx + Math.sin(elapsed * 1.4 + s.phase) * 0.025) * dt;
+        s.y += s.vy * dt;
+        if (s.y < -0.08) {
+          s.y = 0.96;
+          s.x = 0.08 + Math.random() * 0.84;
+        }
+        if (s.x < -0.05) s.x = 1.05;
+        if (s.x > 1.05) s.x = -0.05;
+
+        const sx = s.x * lw;
+        const sy = s.y * lh;
+        const edgeFade = Math.sin(Math.max(0, Math.min(1, 1 - s.y)) * Math.PI);
+        const pulse = 0.55 + 0.45 * Math.sin(elapsed * 9 + s.phase);
+        const alpha = Math.max(0.05, s.alpha * pulse * Math.max(0.25, edgeFade));
+
+        lctx.fillStyle = i % 4 === 0 ? `rgba(255, 196, 170, ${alpha.toFixed(2)})` : `rgba(255, 48, 58, ${alpha.toFixed(2)})`;
+        lctx.shadowColor = 'rgba(255, 36, 48, 0.95)';
+        lctx.shadowBlur = 9;
+        lctx.beginPath();
+        lctx.arc(sx, sy, s.size, 0, Math.PI * 2);
+        lctx.fill();
+      }
+      lctx.shadowBlur = 0;
+    }
   }
 
   public updateFps(fps: number): void {

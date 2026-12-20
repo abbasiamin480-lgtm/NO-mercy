@@ -133,6 +133,9 @@ export class Game {
   private screenMode: ScreenMode = 'menu';
   private missionActive = false;
   private isLocked = false;
+  private hadPointerLockInSession = false;
+  private pointerLockUnsupported = false;
+  private mouseDragLookActive = false;
   private lastTime = performance.now();
   private elapsed = 0;
   private menuOrbitAngle = 0.55;
@@ -765,7 +768,6 @@ export class Game {
         this.audio.unlock();
         const label = this.music.setCustomTrack(file);
         this.hud.setMusicTrackLabel(label);
-        this.hud.setMenuAudioUnlocked(true);
       },
       onResetCustomMusic: () => {
         this.music.resetToDefaultTrack();
@@ -822,7 +824,6 @@ export class Game {
       onFirstTouch: () => {
         this.audio.unlock();
         this.music.unlockFromGesture();
-        this.hud.setMenuAudioUnlocked(true);
         this.hud.setTouchMode(true);
       },
       onMove: (moveRight, moveForward, autoSprint) => {
@@ -1133,9 +1134,21 @@ export class Game {
     this.audio.setBackgroundPaused(false);
     this.music.unlockFromGesture();
     this.music.setTargetActive(true);
-    this.hud.setMenuAudioUnlocked(true);
     this.hud.setTouchMode(this.touchControls.isTouchActive());
     void requestKeepScreenAwake();
+
+    // Always transition UI and scene into playing mode immediately so WebView, mobile,
+    // or non-pointerlock browsers never get stuck on the Home screen.
+    this.hadPointerLockInSession = false;
+    this.screenMode = 'playing';
+    this.weapon.setVisible(!this.spectating && this.isBrCombatReady());
+    if (!this.spectating && this.isBrCombatReady()) {
+      this.player.syncCameraImmediate();
+    }
+    this.audio.setNvgHumActive(this.nvgActive);
+    this.hud.setScreenMode('playing');
+    this.touchControls.setGameplayVisible(true, this.spectating);
+
     if (this.touchControls.isTouchActive()) {
       try {
         const ori = screen.orientation as unknown as { lock?: (mode: string) => Promise<void> };
@@ -1143,22 +1156,31 @@ export class Game {
       } catch {
         // Ignore browsers blocking orientation lock outside fullscreen
       }
-      this.screenMode = 'playing';
-      this.weapon.setVisible(!this.spectating && this.isBrCombatReady());
-      if (!this.spectating && this.isBrCombatReady()) {
-        this.player.syncCameraImmediate();
-      }
-      this.audio.setNvgHumActive(this.nvgActive);
-      this.hud.setScreenMode('playing');
-      this.touchControls.setGameplayVisible(true, this.spectating);
       return;
     }
-    this.renderer.domElement.requestPointerLock();
+
+    if (!this.pointerLockUnsupported) {
+      this.requestCanvasPointerLock();
+    }
+  }
+
+  private requestCanvasPointerLock(): void {
+    try {
+      const maybePromise = this.renderer.domElement.requestPointerLock() as unknown;
+      if (maybePromise && typeof (maybePromise as Promise<void>).catch === 'function') {
+        (maybePromise as Promise<void>).catch(() => {
+          this.pointerLockUnsupported = true;
+        });
+      }
+    } catch {
+      this.pointerLockUnsupported = true;
+    }
   }
 
   private pauseGameplay(): void {
     this.mouseFireHeld = false;
     this.mouseAdsHeld = false;
+    this.mouseDragLookActive = false;
     this.touchAdsActive = false;
     this.keyEHeld = false;
     this.player.clearInputs();
@@ -1513,7 +1535,6 @@ export class Game {
     const unlockAllAudio = (): void => {
       this.audio.unlock();
       this.music.unlockFromGesture();
-      this.hud.setMenuAudioUnlocked(true);
     };
     window.addEventListener('pointerdown', unlockAllAudio, { capture: true, once: true, passive: true });
     window.addEventListener('touchstart', unlockAllAudio, { capture: true, once: true, passive: true });
@@ -1577,6 +1598,7 @@ export class Game {
     if (this.touchControls.isTouchActive()) return;
 
     if (this.isLocked) {
+      this.hadPointerLockInSession = true;
       if (this.screenMode !== 'respawning' && this.screenMode !== 'gameover') {
         this.screenMode = 'playing';
         this.weapon.setVisible(!this.spectating && this.isBrCombatReady());
@@ -1589,11 +1611,13 @@ export class Game {
     } else {
       this.mouseFireHeld = false;
       this.mouseAdsHeld = false;
+      this.mouseDragLookActive = false;
       this.keyEHeld = false;
       this.player.clearInputs();
       this.weapon.setVisible(false);
 
-      if (this.screenMode === 'playing' && this.missionActive) {
+      if (this.hadPointerLockInSession && this.screenMode === 'playing' && this.missionActive) {
+        this.hadPointerLockInSession = false;
         if (this.spectating && this.matchConfig.mode === 'battle_royale') {
           // Pressing ESC while spectating BR reveals final placement screen
           this.finishMatch(false);
@@ -1609,17 +1633,19 @@ export class Game {
   private readonly onWindowBlur = (): void => {
     this.mouseFireHeld = false;
     this.mouseAdsHeld = false;
+    this.mouseDragLookActive = false;
     this.keyEHeld = false;
     this.player.clearInputs();
     this.touchControls.resetAllTouches();
   };
 
   private isGameplayInputReady(): boolean {
-    return this.screenMode === 'playing' && (this.isLocked || this.touchControls.isTouchActive());
+    return this.screenMode === 'playing';
   }
 
   private readonly onMouseMove = (e: MouseEvent): void => {
-    if (!this.isLocked || this.screenMode !== 'playing') return;
+    if (this.screenMode !== 'playing') return;
+    if (!this.isLocked && !this.mouseDragLookActive) return;
     if (this.brPhase !== 'ground' && this.matchConfig.mode === 'battle_royale') {
       // Allow mouse look from helicopter / parachute
       this.player.handleMouseMove(e.movementX, e.movementY);
@@ -1631,6 +1657,14 @@ export class Game {
   };
 
   private readonly onKeyDown = (e: KeyboardEvent): void => {
+    if (this.screenMode === 'playing' && e.code === 'Escape' && !this.isLocked && this.missionActive) {
+      if (this.spectating && this.matchConfig.mode === 'battle_royale') {
+        this.finishMatch(false);
+        return;
+      }
+      this.pauseGameplay();
+      return;
+    }
     if (this.screenMode === 'respawning') {
       if (e.code === 'Digit1' || e.code === 'Digit2' || e.code === 'Digit3') {
         const id = Number(e.code.replace('Digit', '')) as LoadoutId;
@@ -1700,16 +1734,19 @@ export class Game {
   };
 
   private readonly onMouseDown = (e: MouseEvent): void => {
+    if (this.screenMode !== 'playing') return;
     if (
-      this.screenMode === 'playing' &&
       !this.isLocked &&
       !this.touchControls.isTouchActive() &&
+      !this.pointerLockUnsupported &&
       e.target === this.renderer.domElement
     ) {
-      this.enterGameplaySession();
-      return;
+      this.requestCanvasPointerLock();
     }
-    if (!this.isLocked || this.screenMode !== 'playing') return;
+    if (!this.isLocked && e.target !== this.renderer.domElement) return;
+    if (!this.isLocked) {
+      this.mouseDragLookActive = true;
+    }
 
     if (this.matchConfig.mode === 'battle_royale' && this.brPhase === 'heli') {
       if (e.button === 0) {
@@ -1736,6 +1773,7 @@ export class Game {
   };
 
   private readonly onMouseUp = (e: MouseEvent): void => {
+    this.mouseDragLookActive = false;
     if (e.button === 0) {
       this.mouseFireHeld = false;
     } else if (e.button === 2) {

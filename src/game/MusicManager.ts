@@ -32,32 +32,11 @@ export class MusicManager {
   public async probeDefaultTrack(): Promise<void> {
     if (this.defaultProbeStarted) return;
     this.defaultProbeStarted = true;
-    try {
-      const res = await fetch(this.defaultUrl, { method: 'HEAD', cache: 'no-store' });
-      const ct = (res.headers.get('content-type') || '').toLowerCase();
-      // Ignore Vite SPA fallback HTML responses if file doesn't exist
-      if (res.ok && !ct.includes('text/html')) {
-        this.defaultAvailable = true;
-        if (!this.customObjectUrl) {
-          if (!this.audio.src || !this.audio.src.endsWith('game.mp3')) {
-            this.audio.src = this.defaultUrl;
-          }
-          this.tryStartPlayback();
-        }
-      } else {
-        this.defaultAvailable = false;
-        if (!this.customObjectUrl) {
-          this.audio.pause();
-          this.audio.removeAttribute('src');
-        }
-      }
-    } catch {
-      // Some local Android WebView schemes block HEAD fetch; allow <audio> tag to load directly
-      this.defaultAvailable = true;
-      if (!this.customObjectUrl) {
-        this.tryStartPlayback();
-      }
+    this.defaultAvailable = true;
+    if (!this.customObjectUrl && !this.audio.src) {
+      this.audio.src = this.defaultUrl;
     }
+    this.tryStartPlayback();
   }
 
   public isUnlocked(): boolean {

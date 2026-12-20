@@ -14,45 +14,19 @@
   <body>
     <div id="game-root"></div>
 
-    <!-- Cinematic Intro Splash Screen -->
+    <!-- Cinematic Intro Splash Screen (0-5s pure home.png + embers -> 0-100% loading bar -> Home) -->
     <div id="splash-screen" class="splash-screen" aria-label="NO MERCY Splash">
       <div class="splash-bg"></div>
       <div class="splash-vignette"></div>
+      <canvas id="splash-embers-canvas" class="splash-embers-canvas" aria-hidden="true"></canvas>
       <div class="splash-scanlines"></div>
-      <div class="splash-center">
-        <div class="splash-eyebrow">TACTICAL COMBAT // INITIALIZING</div>
-        <div class="nm-logo nm-logo-splash" aria-label="NO MERCY">
-          <svg class="nm-logo-svg" viewBox="0 0 760 170" role="img" aria-label="NO MERCY">
-            <defs>
-              <linearGradient id="nm-metal-splash" x1="0" y1="0" x2="0" y2="1">
-                <stop offset="0%" stop-color="#f8fafc" />
-                <stop offset="42%" stop-color="#cbd5e1" />
-                <stop offset="52%" stop-color="#64748b" />
-                <stop offset="78%" stop-color="#94a3b8" />
-                <stop offset="100%" stop-color="#334155" />
-              </linearGradient>
-              <linearGradient id="nm-crimson-splash" x1="0" y1="0" x2="1" y2="0">
-                <stop offset="0%" stop-color="rgba(220,38,38,0)" />
-                <stop offset="50%" stop-color="#ff2a38" />
-                <stop offset="100%" stop-color="rgba(220,38,38,0)" />
-              </linearGradient>
-            </defs>
-            <circle cx="380" cy="85" r="70" fill="none" stroke="rgba(220,38,38,0.34)" stroke-width="1.5" stroke-dasharray="18 10" />
-            <line x1="380" y1="4" x2="380" y2="30" stroke="#ff2a38" stroke-width="3" />
-            <line x1="380" y1="140" x2="380" y2="166" stroke="#ff2a38" stroke-width="3" />
-            <line x1="32" y1="85" x2="728" y2="85" stroke="url(#nm-crimson-splash)" stroke-width="1.5" opacity="0.7" />
-            <text
-              x="380"
-              y="108"
-              text-anchor="middle"
-              class="nm-svg-text"
-              fill="url(#nm-metal-splash)"
-            >NO MERCY</text>
-          </svg>
+      <div id="splash-loader-wrap" class="splash-loader-wrap" aria-live="polite">
+        <div class="splash-loader-head">
+          <span class="splash-loader-label">SYSTEM INITIALIZATION</span>
+          <span id="splash-loader-pct" class="splash-loader-pct">0%</span>
         </div>
-        <div class="splash-tagline">MISSION FIRST. MERCY NEVER.</div>
         <div class="splash-loader">
-          <div class="splash-loader-fill"></div>
+          <div id="splash-loader-fill" class="splash-loader-fill"></div>
         </div>
       </div>
     </div>
@@ -329,116 +303,126 @@
       <div id="menu-kenburns-bg" class="menu-kenburns"></div>
       <div class="home-backdrop-shade"></div>
       <div class="menu-flare-pulse"></div>
-      <canvas id="menu-embers-canvas" class="menu-embers-canvas"></canvas>
+      <canvas id="menu-embers-canvas" class="menu-embers-canvas" aria-hidden="true"></canvas>
       <div class="menu-vignette"></div>
       <div class="menu-scanlines"></div>
 
-      <!-- Top Corner Bar: Audio Status + Quick Music Mute -->
-      <div class="menu-topbar">
-        <button id="menu-audio-unlock" class="menu-audio-pill" type="button">
-          <span class="audio-dot"></span>
-          <span id="menu-audio-pill-text">TAP TO ENABLE AUDIO</span>
-        </button>
-
-        <button
-          id="menu-music-mute-btn"
-          class="menu-mute-btn"
-          type="button"
-          aria-label="Toggle Music Mute"
-          title="Mute / Unmute Music"
-        >
-          <svg id="menu-mute-icon-on" viewBox="0 0 24 24" aria-hidden="true">
-            <path d="M11 5 6 9H2v6h4l5 4V5Zm4.5 3.5a5 5 0 0 1 0 7m2.8-9.8a9 9 0 0 1 0 12.6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
-          </svg>
-          <svg id="menu-mute-icon-off" class="hidden" viewBox="0 0 24 24" aria-hidden="true">
-            <path d="M11 5 6 9H2v6h4l5 4V5Zm10 4-6 6m0-6 6 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
-          </svg>
-          <span id="menu-mute-label">MUSIC ON</span>
-        </button>
-      </div>
-
-      <!-- Spacious Centered Hero: Tactical Logo + Tagline + Primary PLAY CTA -->
+      <!-- Spacious Centered Hero: Live Cinematic Logo + Tagline + Bold START CTA -->
       <main class="home-hero">
-        <div class="menu-eyebrow home-eyebrow">OFFLINE BOTS // LOCAL LAN READY</div>
+        <div class="nm-logo-stage">
+          <div class="nm-logo-aura" aria-hidden="true"></div>
+          <h1 class="nm-logo nm-logo-hero" aria-label="NO MERCY">
+            <svg class="nm-logo-svg" viewBox="0 0 820 190" role="img" aria-label="NO MERCY">
+              <defs>
+                <!-- Brushed Titanium / Dark Gunmetal Bevel Gradient -->
+                <linearGradient id="nm-metal-hero" x1="0" y1="0" x2="0" y2="1">
+                  <stop offset="0%" stop-color="#ffffff" />
+                  <stop offset="22%" stop-color="#e2e8f0" />
+                  <stop offset="47%" stop-color="#94a3b8" />
+                  <stop offset="51%" stop-color="#334155" />
+                  <stop offset="55%" stop-color="#f1f5f9" />
+                  <stop offset="80%" stop-color="#7c8796" />
+                  <stop offset="100%" stop-color="#222730" />
+                </linearGradient>
 
-        <h1 class="nm-logo nm-logo-hero" aria-label="NO MERCY">
-          <svg class="nm-logo-svg" viewBox="0 0 760 176" role="img" aria-label="NO MERCY">
-            <defs>
-              <linearGradient id="nm-metal-hero" x1="0" y1="0" x2="0" y2="1">
-                <stop offset="0%" stop-color="#ffffff" />
-                <stop offset="28%" stop-color="#d4dae2" />
-                <stop offset="48%" stop-color="#7c8490" />
-                <stop offset="53%" stop-color="#eef2f6" />
-                <stop offset="76%" stop-color="#969ea9" />
-                <stop offset="100%" stop-color="#3a3f47" />
-              </linearGradient>
-              <linearGradient id="nm-shimmer" x1="-1" y1="0" x2="0" y2="0">
-                <stop offset="0%" stop-color="rgba(255,255,255,0)" />
-                <stop offset="45%" stop-color="rgba(255,255,255,0)" />
-                <stop offset="50%" stop-color="rgba(255,255,255,0.68)" />
-                <stop offset="55%" stop-color="rgba(255,60,72,0.35)" />
-                <stop offset="60%" stop-color="rgba(255,255,255,0)" />
-                <stop offset="100%" stop-color="rgba(255,255,255,0)" />
-                <animateTransform
-                  attributeName="gradientTransform"
-                  type="translate"
-                  from="-1.2 0"
-                  to="2.2 0"
-                  dur="4.6s"
-                  repeatCount="indefinite"
-                />
-              </linearGradient>
-              <linearGradient id="nm-slash-grad" x1="0" y1="0" x2="1" y2="0">
-                <stop offset="0%" stop-color="rgba(220,38,38,0)" />
-                <stop offset="22%" stop-color="#dc2626" />
-                <stop offset="50%" stop-color="#ff3b47" />
-                <stop offset="78%" stop-color="#dc2626" />
-                <stop offset="100%" stop-color="rgba(220,38,38,0)" />
-              </linearGradient>
-              <filter id="nm-distress" x="-6%" y="-10%" width="112%" height="120%">
-                <feTurbulence type="fractalNoise" baseFrequency="0.065 0.19" numOctaves="2" seed="7" result="noise" />
-                <feDisplacementMap in="SourceGraphic" in2="noise" scale="2.2" xChannelSelector="R" yChannelSelector="G" result="etched" />
-                <feDropShadow dx="0" dy="4" stdDeviation="5" flood-color="#000000" flood-opacity="0.92" />
-                <feDropShadow dx="0" dy="0" stdDeviation="7" flood-color="#dc2626" flood-opacity="0.45" />
-              </filter>
-            </defs>
+                <!-- Inner Specular Crimson Edge -->
+                <linearGradient id="nm-rim-crimson" x1="0" y1="0" x2="1" y2="1">
+                  <stop offset="0%" stop-color="#ff3b47" />
+                  <stop offset="50%" stop-color="#dc2626" />
+                  <stop offset="100%" stop-color="#ff6b74" />
+                </linearGradient>
 
-            <!-- Subtle tactical crosshair backdrop ring -->
-            <g opacity="0.65">
-              <circle cx="380" cy="88" r="76" fill="none" stroke="rgba(220,38,38,0.32)" stroke-width="1.4" />
-              <circle cx="380" cy="88" r="64" fill="none" stroke="rgba(255,255,255,0.1)" stroke-width="1" stroke-dasharray="14 8" />
-              <line x1="380" y1="4" x2="380" y2="30" stroke="#ff2a38" stroke-width="3" />
-              <line x1="380" y1="146" x2="380" y2="172" stroke="#ff2a38" stroke-width="3" />
-            </g>
+                <!-- Diagonal Animated Shimmer Light Sweep -->
+                <linearGradient id="nm-shimmer" x1="-0.35" y1="-0.2" x2="0.15" y2="0.3">
+                  <stop offset="0%" stop-color="rgba(255,255,255,0)" />
+                  <stop offset="38%" stop-color="rgba(255,255,255,0)" />
+                  <stop offset="48%" stop-color="rgba(255,255,255,0.82)" />
+                  <stop offset="54%" stop-color="rgba(255,70,82,0.5)" />
+                  <stop offset="62%" stop-color="rgba(255,255,255,0)" />
+                  <stop offset="100%" stop-color="rgba(255,255,255,0)" />
+                  <animateTransform
+                    attributeName="gradientTransform"
+                    type="translate"
+                    from="-1.1 0"
+                    to="2.2 0"
+                    dur="4.2s"
+                    repeatCount="indefinite"
+                  />
+                </linearGradient>
 
-            <!-- Thin crimson tactical wing slashes -->
-            <polygon points="34,88 118,84 118,92" fill="url(#nm-slash-grad)" opacity="0.9" />
-            <polygon points="726,88 642,84 642,92" fill="url(#nm-slash-grad)" opacity="0.9" />
+                <linearGradient id="nm-slash-grad" x1="0" y1="0" x2="1" y2="0">
+                  <stop offset="0%" stop-color="rgba(220,38,38,0)" />
+                  <stop offset="20%" stop-color="#dc2626" />
+                  <stop offset="50%" stop-color="#ff3b47" />
+                  <stop offset="80%" stop-color="#dc2626" />
+                  <stop offset="100%" stop-color="rgba(220,38,38,0)" />
+                </linearGradient>
 
-            <!-- Distressed metallic base text + crimson inner edge -->
-            <g filter="url(#nm-distress)">
-              <text
-                x="380"
-                y="112"
-                text-anchor="middle"
-                class="nm-svg-text"
-                fill="url(#nm-metal-hero)"
-                stroke="rgba(255,42,56,0.42)"
-                stroke-width="1.1"
-              >NO MERCY</text>
-              <!-- Animated light-sweep shimmer pass -->
-              <text
-                x="380"
-                y="112"
-                text-anchor="middle"
-                class="nm-svg-text"
-                fill="url(#nm-shimmer)"
-              >NO MERCY</text>
-            </g>
+                <!-- Crisp Layered Drop Shadow + Crimson Rim Backlight -->
+                <filter id="nm-tactical-depth" x="-8%" y="-16%" width="116%" height="136%">
+                  <feDropShadow dx="0" dy="2" stdDeviation="1" flood-color="#050608" flood-opacity="0.98" />
+                  <feDropShadow dx="0" dy="7" stdDeviation="6" flood-color="#000000" flood-opacity="0.92" />
+                  <feDropShadow dx="0" dy="0" stdDeviation="10" flood-color="#ff2436" flood-opacity="0.58" />
+                </filter>
+              </defs>
 
-            <!-- Diagonal tactical crimson slash accent across center -->
-            <line x1="306" y1="142" x2="454" y2="142" stroke="url(#nm-slash-grad)" stroke-width="2.5" />
-          </svg>
+              <!-- Tactical Crosshair & Wing Brackets -->
+              <g class="nm-logo-reticle">
+                <circle cx="410" cy="95" r="82" fill="none" stroke="rgba(220,38,38,0.28)" stroke-width="1.3" />
+                <circle cx="410" cy="95" r="68" fill="none" stroke="rgba(255,255,255,0.12)" stroke-width="1" stroke-dasharray="16 9" />
+                <line x1="410" y1="4" x2="410" y2="28" stroke="#ff2a38" stroke-width="3" />
+                <line x1="410" y1="162" x2="410" y2="186" stroke="#ff2a38" stroke-width="3" />
+                <polygon points="24,95 104,90 104,100" fill="url(#nm-slash-grad)" opacity="0.92" />
+                <polygon points="796,95 716,90 716,100" fill="url(#nm-slash-grad)" opacity="0.92" />
+                <polyline points="118,52 104,52 104,68" fill="none" stroke="rgba(255,59,71,0.72)" stroke-width="2" />
+                <polyline points="702,138 716,138 716,122" fill="none" stroke="rgba(255,59,71,0.72)" stroke-width="2" />
+              </g>
+
+              <!-- Layered Extruded Dark Backing + Metallic Beveled Front + Shimmer Sweep -->
+              <g filter="url(#nm-tactical-depth)">
+                <text
+                  x="410"
+                  y="124"
+                  text-anchor="middle"
+                  class="nm-svg-text nm-svg-text-extrude"
+                  fill="#0b0d12"
+                  stroke="#050608"
+                  stroke-width="5"
+                  transform="translate(0, 4)"
+                >NO MERCY</text>
+                <text
+                  x="410"
+                  y="124"
+                  text-anchor="middle"
+                  class="nm-svg-text"
+                  fill="url(#nm-metal-hero)"
+                  stroke="url(#nm-rim-crimson)"
+                  stroke-width="1.35"
+                >NO MERCY</text>
+                <text
+                  x="410"
+                  y="124"
+                  text-anchor="middle"
+                  class="nm-svg-text"
+                  fill="none"
+                  stroke="rgba(255,255,255,0.45)"
+                  stroke-width="0.6"
+                  transform="translate(0, -0.7)"
+                >NO MERCY</text>
+                <text
+                  x="410"
+                  y="124"
+                  text-anchor="middle"
+                  class="nm-svg-text"
+                  fill="url(#nm-shimmer)"
+                >NO MERCY</text>
+              </g>
+
+              <!-- Crimson Tactical Slash Underline -->
+              <line x1="278" y1="154" x2="542" y2="154" stroke="url(#nm-slash-grad)" stroke-width="2.6" />
+            </svg>
+          </h1>
+          <canvas id="logo-sparks-canvas" class="nm-logo-sparks" aria-hidden="true"></canvas>
         </div>
 
         <div class="menu-tagline-inline">MISSION FIRST. MERCY NEVER.</div>
@@ -446,7 +430,7 @@
         <div class="home-cta-wrap">
           <button id="home-play-open-btn" class="btn-play btn-play-hero" type="button">
             <span class="btn-play-chevron" aria-hidden="true">&#187;</span>
-            <span>PLAY</span>
+            <span>START</span>
             <span class="btn-play-chevron" aria-hidden="true">&#171;</span>
           </button>
         </div>
