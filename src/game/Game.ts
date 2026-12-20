@@ -104,6 +104,8 @@ export class Game {
   private currentQuality: GraphicsQuality = 'high';
   private baseFogDensity = 0.0175;
   private touchAdsActive = false;
+  private touchHipFireHeld = false;
+  private touchAdsFireHeld = false;
   private currentActionLabel: string | null = null;
   private appHidden = false;
   private autoFireCheckTimer = 0;
@@ -759,6 +761,17 @@ export class Game {
       onSelectRespawnLoadout: (id) => {
         this.selectedLoadoutId = id;
       },
+      onSelectWeaponSlot: (slot) => {
+        if (this.screenMode !== 'playing' || this.spectating || !this.isBrCombatReady()) return;
+        if (slot === 'primary' && this.primaryWeaponOwned) {
+          this.switchWeapon(this.primaryWeaponOwned);
+        } else if (slot === 'pistol') {
+          this.switchWeapon('pistol');
+        }
+      },
+      onHudLayoutChanged: (anchor, scale) => {
+        this.touchControls?.setJoystickCustomization(anchor, scale);
+      },
       onSettingsChange: (settings) => this.applySettings(settings),
       onAudioUnlockGesture: () => {
         this.audio.unlock();
@@ -833,8 +846,12 @@ export class Game {
         if (this.screenMode !== 'playing' || this.spectating) return;
         this.player.handleMouseMove(dx, dy);
       },
-      onFireChange: (held) => {
-        if (this.screenMode !== 'playing') return;
+      onHipFireChange: (held) => {
+        if (this.screenMode !== 'playing') {
+          this.touchHipFireHeld = false;
+          this.syncTouchFireFlags();
+          return;
+        }
         if (this.matchConfig.mode === 'battle_royale' && this.brPhase === 'heli') {
           if (held) this.deployFromHelicopter();
           return;
@@ -844,12 +861,30 @@ export class Game {
           return;
         }
         if (!this.isBrCombatReady()) return;
-        this.mouseFireHeld = held;
-        if (held) this.tryShoot();
+        this.touchHipFireHeld = held;
+        const wasFiring = this.mouseFireHeld;
+        this.syncTouchFireFlags();
+        if (held && !wasFiring) this.tryShoot();
       },
-      onAdsToggle: () => {
-        if (this.screenMode !== 'playing' || this.spectating || !this.isBrCombatReady()) return;
-        this.touchAdsActive = !this.touchAdsActive;
+      onAdsFireChange: (held) => {
+        if (this.screenMode !== 'playing') {
+          this.touchAdsFireHeld = false;
+          this.syncTouchFireFlags();
+          return;
+        }
+        if (this.matchConfig.mode === 'battle_royale' && this.brPhase === 'heli') {
+          if (held) this.deployFromHelicopter();
+          return;
+        }
+        if (this.spectating) {
+          if (held) this.spectateIndex++;
+          return;
+        }
+        if (!this.isBrCombatReady()) return;
+        this.touchAdsFireHeld = held;
+        const wasFiring = this.mouseFireHeld;
+        this.syncTouchFireFlags();
+        if (held && !wasFiring) this.tryShoot();
       },
       onJump: () => {
         if (this.screenMode !== 'playing') return;
@@ -867,18 +902,6 @@ export class Game {
       onReload: () => {
         if (this.screenMode === 'playing' && !this.spectating && this.isBrCombatReady()) {
           this.tryReload();
-        }
-      },
-      onSwapWeapon: () => {
-        if (
-          this.screenMode === 'playing' &&
-          !this.spectating &&
-          this.isBrCombatReady() &&
-          this.primaryWeaponOwned
-        ) {
-          const next: WeaponType =
-            this.weapon.getActiveWeapon() === 'pistol' ? this.primaryWeaponOwned : 'pistol';
-          this.switchWeapon(next);
         }
       },
       onThrowFrag: () => {
@@ -920,6 +943,10 @@ export class Game {
     });
 
     this.applySettings(this.settings);
+    this.touchControls.setJoystickCustomization(
+      this.hud.hudLayout.getJoystickAnchor(),
+      this.hud.hudLayout.getJoystickScale()
+    );
     this.hud.setTouchMode(this.touchControls.isTouchActive());
     void this.music.probeDefaultTrack();
     this.hud.setMusicTrackLabel(this.music.getTrackLabel());
@@ -1177,12 +1204,23 @@ export class Game {
     }
   }
 
-  private pauseGameplay(): void {
+  private syncTouchFireFlags(): void {
+    this.touchAdsActive = this.touchAdsFireHeld;
+    this.mouseFireHeld = this.touchHipFireHeld || this.touchAdsFireHeld;
+  }
+
+  private clearCombatInputs(): void {
     this.mouseFireHeld = false;
     this.mouseAdsHeld = false;
     this.mouseDragLookActive = false;
+    this.touchHipFireHeld = false;
+    this.touchAdsFireHeld = false;
     this.touchAdsActive = false;
     this.keyEHeld = false;
+  }
+
+  private pauseGameplay(): void {
+    this.clearCombatInputs();
     this.player.clearInputs();
     this.weapon.setVisible(false);
     this.screenMode = 'paused';
@@ -1218,9 +1256,7 @@ export class Game {
     this.fireCooldown = 0;
     this.shotBloom = 0;
     this.damageRollPunch = 0;
-    this.mouseFireHeld = false;
-    this.mouseAdsHeld = false;
-    this.touchAdsActive = false;
+    this.clearCombatInputs();
     this.currentActionLabel = null;
     this.nvgBattery = 1.0;
     this.nvgBlinding = 0;
@@ -1408,9 +1444,7 @@ export class Game {
     this.missionActive = false;
     this.screenMode = 'gameover';
     this.spectating = false;
-    this.mouseFireHeld = false;
-    this.mouseAdsHeld = false;
-    this.touchAdsActive = false;
+    this.clearCombatInputs();
     this.currentActionLabel = null;
     this.player.clearInputs();
     this.touchControls.setGameplayVisible(false);
@@ -1491,9 +1525,7 @@ export class Game {
     this.hp = 100;
     this.armor = 0;
     this.spectating = false;
-    this.mouseFireHeld = false;
-    this.mouseAdsHeld = false;
-    this.touchAdsActive = false;
+    this.clearCombatInputs();
     this.currentActionLabel = null;
     this.c4Group.visible = false;
     this.setNvgState(false, false);
@@ -1803,9 +1835,7 @@ export class Game {
     this.kills = 0;
     this.headshots = 0;
     this.damageDealt = 0;
-    this.mouseFireHeld = false;
-    this.mouseAdsHeld = false;
-    this.touchAdsActive = false;
+    this.clearCombatInputs();
     this.holdEProgress = 0;
     this.hud.setHP(100);
     this.hud.setArmor(0, true);
@@ -2119,11 +2149,8 @@ export class Game {
   }
 
   private handlePlayerDeath(): void {
-    this.mouseFireHeld = false;
-    this.mouseAdsHeld = false;
-    this.touchAdsActive = false;
+    this.clearCombatInputs();
     this.currentActionLabel = null;
-    this.keyEHeld = false;
     this.player.clearInputs();
     this.weapon.setVisible(false);
     this.setNvgState(false, false);
@@ -2209,7 +2236,7 @@ export class Game {
     this.fireCooldown = 0;
     this.shotBloom = 0;
     this.damageRollPunch = 0;
-    this.touchAdsActive = false;
+    this.clearCombatInputs();
     this.currentActionLabel = null;
     this.player.resetToSpawn(safePos, safeYaw);
     this.applyLoadout(this.selectedLoadoutId);
@@ -2228,23 +2255,15 @@ export class Game {
   private syncWeaponHud(): void {
     const active = this.weapon.getActiveWeapon();
     const state = this.ammoState[active];
-    const primaryDisplay: WeaponType = this.primaryWeaponOwned ?? 'pistol';
-    const utilLabel =
-      this.matchConfig.mode === 'battle_royale'
-        ? 'SMOKE'
-        : LOADOUTS[this.selectedLoadoutId].utilityLabel;
 
     this.hud.setWeaponUI(
-      primaryDisplay,
+      this.primaryWeaponOwned,
       active,
       state.mag,
       state.maxMag,
       state.reserve,
       this.weapon.isReloading(),
-      this.weapon.getReloadProgress(),
-      this.fragCount,
-      utilLabel,
-      this.utilCount
+      this.weapon.getReloadProgress()
     );
   }
 
@@ -2991,7 +3010,6 @@ export class Game {
     );
 
     this.hud.updateEffects(dt, this.hp, targetSpread, this.elapsed);
-    this.hud.setStance(moveState.crouching, moveState.sprinting);
     this.hud.setSniperScope(this.weapon.isSniperScoped(), steadyHeld, this.weapon.getAdsProgress());
 
     this.nameplateTimer += dt;
@@ -3076,9 +3094,9 @@ export class Game {
         ? 'SMOKE'
         : LOADOUTS[this.selectedLoadoutId].utilityLabel;
     this.touchControls.syncStates({
-      ads: this.mouseAdsHeld || this.touchAdsActive,
       crouching: this.player.isCrouching(),
       nvg: this.nvgActive,
+      nvgBattery: this.nvgBattery,
       fragCount: this.fragCount,
       utilCount: this.utilCount,
       utilLabel,

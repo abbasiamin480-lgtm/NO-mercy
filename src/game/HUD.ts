@@ -16,6 +16,7 @@ import { LanIpEntry } from './LanHostBridge';
 import { ConnectionPhase, LanLobbyConfig, LanLobbyState } from './NetworkManager';
 import { isLikelyTouchDevice } from './TouchControls';
 import { WeaponType } from './WeaponModel';
+import { HudLayoutManager } from './HudLayoutManager';
 
 export type GraphicsQuality = 'low' | 'medium' | 'high';
 
@@ -70,9 +71,6 @@ export class HUD {
   private readonly damageVignetteEl: HTMLElement;
   private readonly nvgOverlayEl: HTMLElement;
   private readonly nvgFlashOverlayEl: HTMLElement;
-  private readonly nvgBadgeEl: HTMLElement;
-  private readonly nvgBarFillEl: HTMLElement;
-  private readonly nvgPctEl: HTMLElement;
 
   // Splash & Play Modal
   private readonly splashScreenEl: HTMLElement;
@@ -168,9 +166,7 @@ export class HUD {
   private readonly musicMuteToggle: HTMLInputElement;
   private readonly musicTrackNameEl: HTMLElement;
   private readonly customMusicInput: HTMLInputElement;
-  private readonly hudMuteBtn: HTMLElement;
-  private readonly hudMuteIconOnEl: HTMLElement;
-  private readonly hudMuteIconOffEl: HTMLElement;
+  public readonly hudLayout: HudLayoutManager;
   private readonly menuKenburnsEl: HTMLElement;
   private readonly menuEmbersCanvas: HTMLCanvasElement;
   private readonly menuEmbersCtx: CanvasRenderingContext2D | null;
@@ -203,21 +199,14 @@ export class HUD {
   private currentSettings!: GameSettings;
 
   private readonly armorRowEl: HTMLElement;
-  private readonly armorValueEl: HTMLElement;
   private readonly armorBarFillEl: HTMLElement;
-  private readonly hpValueEl: HTMLElement;
   private readonly hpBarFillEl: HTMLElement;
-  private readonly stanceBadgeEl: HTMLElement;
 
   private readonly slotPrimaryEl: HTMLElement;
   private readonly slotPistolEl: HTMLElement;
-  private readonly weaponNameEl: HTMLElement;
   private readonly ammoMagEl: HTMLElement;
   private readonly ammoReserveEl: HTMLElement;
-  private readonly gearFragEl: HTMLElement;
-  private readonly gearUtilEl: HTMLElement;
   private readonly reloadIndicatorEl: HTMLElement;
-  private readonly reloadTextEl: HTMLElement;
   private readonly reloadBarFillEl: HTMLElement;
   private readonly crosshairEl: HTMLElement;
   private readonly crosshairReticleParts: HTMLElement[];
@@ -287,7 +276,6 @@ export class HUD {
   private damageFlashAlpha = 0;
   private bannerTimer = 0;
   private toastTimer = 0;
-  private lastStanceText = '';
   private lastWeaponHudKey = '';
   private lastNvgKey = '';
 
@@ -298,6 +286,11 @@ export class HUD {
     onRestart: () => void;
     onMainMenu: () => void;
     onSelectRespawnLoadout: (loadoutId: LoadoutId) => void;
+    onSelectWeaponSlot: (slot: 'primary' | 'pistol') => void;
+    onHudLayoutChanged: (
+      joystickAnchor: { xPct: number | null; yPct: number | null },
+      joystickScale: number
+    ) => void;
     onSettingsChange: (settings: GameSettings) => void;
     onAudioUnlockGesture: () => void;
     onCustomMusicSelected: (file: File) => void;
@@ -325,9 +318,6 @@ export class HUD {
     this.damageVignetteEl = this.requireEl('damage-vignette');
     this.nvgOverlayEl = this.requireEl('nvg-overlay');
     this.nvgFlashOverlayEl = this.requireEl('nvg-flash-overlay');
-    this.nvgBadgeEl = this.requireEl('nvg-badge');
-    this.nvgBarFillEl = this.requireEl('nvg-bar-fill');
-    this.nvgPctEl = this.requireEl('nvg-pct');
 
     // Setup controls
     this.tabMpBtn = this.requireEl('tab-mp-btn');
@@ -422,9 +412,11 @@ export class HUD {
     this.musicMuteToggle = this.requireEl('music-mute-toggle') as HTMLInputElement;
     this.musicTrackNameEl = this.requireEl('music-track-name');
     this.customMusicInput = this.requireEl('custom-music-input') as HTMLInputElement;
-    this.hudMuteBtn = this.requireEl('hud-music-mute-btn');
-    this.hudMuteIconOnEl = this.requireEl('hud-mute-icon-on');
-    this.hudMuteIconOffEl = this.requireEl('hud-mute-icon-off');
+    this.hudLayout = new HudLayoutManager({
+      onJoystickIdleChanged: (anchor, scale) => {
+        callbacks.onHudLayoutChanged(anchor, scale);
+      },
+    });
     this.menuKenburnsEl = this.requireEl('menu-kenburns-bg');
     this.menuEmbersCanvas = this.requireEl('menu-embers-canvas') as HTMLCanvasElement;
     this.menuEmbersCtx = this.menuEmbersCanvas.getContext('2d');
@@ -439,21 +431,14 @@ export class HUD {
     this.initMenuBackgroundAndSplash(callbacks.onAudioUnlockGesture);
 
     this.armorRowEl = this.requireEl('armor-row');
-    this.armorValueEl = this.requireEl('armor-value');
     this.armorBarFillEl = this.requireEl('armor-bar-fill');
-    this.hpValueEl = this.requireEl('hp-value');
     this.hpBarFillEl = this.requireEl('hp-bar-fill');
-    this.stanceBadgeEl = this.requireEl('stance-badge');
 
     this.slotPrimaryEl = this.requireEl('slot-primary');
     this.slotPistolEl = this.requireEl('slot-pistol');
-    this.weaponNameEl = this.requireEl('weapon-name-label');
     this.ammoMagEl = this.requireEl('ammo-mag');
     this.ammoReserveEl = this.requireEl('ammo-reserve');
-    this.gearFragEl = this.requireEl('gear-frag');
-    this.gearUtilEl = this.requireEl('gear-util');
     this.reloadIndicatorEl = this.requireEl('reload-indicator');
-    this.reloadTextEl = this.requireEl('reload-text');
     this.reloadBarFillEl = this.requireEl('reload-bar-fill');
     this.crosshairEl = this.requireEl('crosshair');
     this.crosshairReticleParts = Array.from(
@@ -556,25 +541,25 @@ export class HUD {
     attachUiSfx(this.creditsModalEl);
     attachUiSfx(this.pauseOverlayEl);
 
-    const onHudMuteTap = (e: Event): void => {
-      e.preventDefault();
-      e.stopPropagation();
-      callbacks.onAudioUnlockGesture();
-      this.toggleMusicMute();
-      callbacks.onUiClick();
+    const bindSlotTap = (el: HTMLElement, slot: 'primary' | 'pistol'): void => {
+      el.addEventListener('pointerdown', (e) => {
+        e.stopPropagation();
+        if (e.pointerType !== 'mouse') {
+          e.preventDefault();
+          callbacks.onSelectWeaponSlot(slot);
+        }
+      });
+      el.addEventListener('click', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        callbacks.onSelectWeaponSlot(slot);
+      });
     };
-    this.hudMuteBtn.addEventListener('touchstart', onHudMuteTap, { passive: false });
-    this.hudMuteBtn.addEventListener('pointerdown', (e) => {
-      e.stopPropagation();
-    });
-    this.hudMuteBtn.addEventListener('click', (e) => {
-      e.preventDefault();
-      e.stopPropagation();
-      // Ignore synthetic click immediately after touchstart
-      if ((e as PointerEvent).pointerType === 'touch') return;
-      callbacks.onAudioUnlockGesture();
-      this.toggleMusicMute();
-      callbacks.onUiClick();
+    bindSlotTap(this.slotPrimaryEl, 'primary');
+    bindSlotTap(this.slotPistolEl, 'pistol');
+
+    this.requireEl('open-hud-customizer-btn').addEventListener('click', () => {
+      this.hudLayout.open();
     });
 
     this.requireEl('choose-music-btn').addEventListener('click', () => {
@@ -1165,10 +1150,6 @@ export class HUD {
     this.qualityMedBtn.classList.toggle('active', settings.quality === 'medium');
     this.qualityHighBtn.classList.toggle('active', settings.quality === 'high');
     this.fpsCounterEl.classList.toggle('hidden', !settings.showFps);
-
-    this.hudMuteBtn.classList.toggle('muted', settings.musicMuted);
-    this.hudMuteIconOnEl.classList.toggle('hidden', settings.musicMuted);
-    this.hudMuteIconOffEl.classList.toggle('hidden', !settings.musicMuted);
   }
 
   public setMusicTrackLabel(label: string): void {
@@ -1357,6 +1338,7 @@ export class HUD {
     this.playModalEl.classList.add('hidden');
     this.settingsModalEl.classList.add('hidden');
     this.creditsModalEl.classList.add('hidden');
+    this.hudLayout.close();
   }
 
   public setScreenMode(mode: ScreenMode, stats?: MatchEndStats): void {
@@ -1369,6 +1351,7 @@ export class HUD {
 
     if (mode === 'playing') {
       this.closeModals();
+      this.hudLayout.applyLayoutToLiveDom();
     } else if (mode === 'gameover' && stats) {
       this.gameoverEyebrowEl.textContent = stats.eyebrow;
       this.gameoverTitleEl.textContent = stats.title;
@@ -1397,7 +1380,6 @@ export class HUD {
   public setArmor(armor: number, showBar: boolean): void {
     this.armorRowEl.classList.toggle('hidden', !showBar);
     const clamped = Math.max(0, Math.min(100, Math.round(armor)));
-    this.armorValueEl.textContent = `ARM ${clamped}`;
     this.armorBarFillEl.style.width = `${clamped}%`;
   }
 
@@ -1465,84 +1447,48 @@ export class HUD {
 
   public setHP(hp: number): void {
     const clamped = Math.max(0, Math.min(100, Math.round(hp)));
-    this.hpValueEl.textContent = String(clamped);
     this.hpBarFillEl.style.width = `${clamped}%`;
   }
 
-  public setStance(crouching: boolean, sprinting: boolean): void {
-    const next = crouching ? 'CROUCH' : sprinting ? 'SPRINT' : 'STAND';
-    if (next !== this.lastStanceText) {
-      this.lastStanceText = next;
-      this.stanceBadgeEl.textContent = next;
-    }
-  }
-
   public setWeaponUI(
-    primaryType: WeaponType,
+    primaryOwned: WeaponType | null,
     activeWeapon: WeaponType,
     mag: number,
     maxMag: number,
     reserve: number,
     reloading: boolean,
-    reloadProgress: number,
-    fragCount: number,
-    utilLabel: string,
-    utilCount: number
+    reloadProgress: number
   ): void {
     const reloadBucket = reloading ? Math.round(reloadProgress * 50) : -1;
-    const key = `${primaryType}|${activeWeapon}|${mag}|${maxMag}|${reserve}|${reloadBucket}|${fragCount}|${utilLabel}|${utilCount}`;
+    const key = `${primaryOwned ?? 'none'}|${activeWeapon}|${mag}|${maxMag}|${reserve}|${reloadBucket}`;
     if (key === this.lastWeaponHudKey) return;
     this.lastWeaponHudKey = key;
-    const primaryShort: Record<WeaponType, string> = {
-      rifle: '[1] M4A1',
-      shotgun: '[1] M870',
-      sniper: '[1] M24-X',
-      pistol: '[1] PRIMARY',
-    };
-    this.slotPrimaryEl.textContent = primaryShort[primaryType];
-    this.slotPrimaryEl.classList.toggle('active', activeWeapon !== 'pistol');
-    this.slotPistolEl.classList.toggle('active', activeWeapon === 'pistol');
 
-    const labels: Record<WeaponType, string> = {
-      rifle: 'M4A1 TACTICAL // 5.56',
-      shotgun: 'M870 BREACHER // 12G',
-      sniper: 'M24-X LONGBOW // .338',
-      pistol: 'P226-TAC // 9MM',
+    const primaryShort: Record<WeaponType, string> = {
+      rifle: 'M4A1',
+      shotgun: 'M870',
+      sniper: 'M24-X',
+      pistol: 'P226',
     };
-    this.weaponNameEl.textContent = labels[activeWeapon];
+
+    if (primaryOwned) {
+      this.slotPrimaryEl.classList.remove('hidden');
+      this.slotPrimaryEl.textContent = primaryShort[primaryOwned];
+      this.slotPrimaryEl.classList.toggle('active', activeWeapon !== 'pistol');
+    } else {
+      this.slotPrimaryEl.classList.add('hidden');
+    }
+    this.slotPistolEl.classList.toggle('active', activeWeapon === 'pistol');
 
     this.ammoMagEl.textContent = String(mag);
     this.ammoReserveEl.textContent = String(reserve);
     this.ammoMagEl.classList.toggle('low', mag <= Math.ceil(maxMag * 0.25));
 
-    this.gearFragEl.textContent = `[G] FRAG: ${fragCount}`;
-    this.gearFragEl.classList.toggle('empty', fragCount <= 0);
-    if (utilLabel === 'NONE') {
-      this.gearUtilEl.textContent = '[Q] NONE';
-      this.gearUtilEl.classList.add('empty');
-    } else {
-      const shortUtil = utilLabel.includes('SMOKE') ? 'SMOKE' : 'FLARE';
-      this.gearUtilEl.textContent = `[Q] ${shortUtil}: ${utilCount}`;
-      this.gearUtilEl.classList.toggle('empty', utilCount <= 0);
-    }
-
     if (reloading) {
-      this.reloadIndicatorEl.classList.remove('hidden', 'prompt');
-      this.reloadTextEl.textContent = 'RELOADING';
+      this.reloadIndicatorEl.classList.remove('hidden');
       this.reloadBarFillEl.style.width = `${Math.round(reloadProgress * 100)}%`;
-    } else if (mag === 0 && reserve > 0) {
-      this.reloadIndicatorEl.classList.remove('hidden');
-      this.reloadIndicatorEl.classList.add('prompt');
-      this.reloadTextEl.textContent = 'PRESS [R] TO RELOAD';
-      this.reloadBarFillEl.style.width = '0%';
-    } else if (mag === 0 && reserve === 0) {
-      this.reloadIndicatorEl.classList.remove('hidden');
-      this.reloadIndicatorEl.classList.add('prompt');
-      this.reloadTextEl.textContent = 'OUT OF AMMO';
-      this.reloadBarFillEl.style.width = '0%';
     } else {
       this.reloadIndicatorEl.classList.add('hidden');
-      this.reloadIndicatorEl.classList.remove('prompt');
     }
   }
 
@@ -1555,13 +1501,6 @@ export class HUD {
 
     this.nvgOverlayEl.classList.toggle('hidden', !active);
     this.nvgFlashOverlayEl.style.opacity = flashStr;
-
-    this.nvgBadgeEl.textContent = active ? '[N] NVG ON' : '[N] NVG OFF';
-    this.nvgBadgeEl.classList.toggle('active', active);
-    this.nvgBarFillEl.style.width = `${pct}%`;
-    this.nvgBarFillEl.classList.toggle('active', active && pct > 20);
-    this.nvgBarFillEl.classList.toggle('low', pct <= 20);
-    this.nvgPctEl.textContent = `${pct}%`;
   }
 
   public setSniperScope(scoped: boolean, steadyHeld: boolean, adsProgress: number): void {

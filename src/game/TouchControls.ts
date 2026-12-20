@@ -2,12 +2,11 @@ export interface TouchControlCallbacks {
   onFirstTouch: () => void;
   onMove: (moveRight: number, moveForward: number, autoSprint: boolean) => void;
   onLookDelta: (dx: number, dy: number) => void;
-  onFireChange: (held: boolean) => void;
-  onAdsToggle: () => void;
+  onHipFireChange: (held: boolean) => void;
+  onAdsFireChange: (held: boolean) => void;
   onJump: () => void;
   onCrouchToggle: () => boolean;
   onReload: () => void;
-  onSwapWeapon: () => void;
   onThrowFrag: () => void;
   onThrowUtility: () => void;
   onToggleNvg: () => void;
@@ -25,6 +24,8 @@ export function isLikelyTouchDevice(): boolean {
   );
 }
 
+const NVG_RING_CIRCUMFERENCE = 2 * Math.PI * 21; // matches r="21" in index.html
+
 export class TouchControls {
   private readonly rootEl: HTMLElement;
   private readonly leftZoneEl: HTMLElement;
@@ -33,18 +34,20 @@ export class TouchControls {
   private readonly joystickKnobEl: HTMLElement;
   private readonly joystickSprintBadgeEl: HTMLElement;
 
-  private readonly fireBtn: HTMLElement;
-  private readonly adsBtn: HTMLElement;
+  private readonly hipFireBtn: HTMLElement;
+  private readonly adsFireBtn: HTMLElement;
   private readonly jumpBtn: HTMLElement;
   private readonly crouchBtn: HTMLElement;
   private readonly reloadBtn: HTMLElement;
-  private readonly swapBtn: HTMLElement;
   private readonly fragBtn: HTMLElement;
   private readonly fragBadgeEl: HTMLElement;
   private readonly utilBtn: HTMLElement;
   private readonly utilBadgeEl: HTMLElement;
-  private readonly utilLabelEl: HTMLElement;
+  private readonly utilIconSmokeEl: HTMLElement;
+  private readonly utilIconFlareEl: HTMLElement;
+  private readonly utilIconFlashEl: HTMLElement;
   private readonly nvgBtn: HTMLElement;
+  private readonly nvgRingFillEl: SVGCircleElement;
   private readonly interactBtn: HTMLElement;
   private readonly interactLabelEl: HTMLElement;
   private readonly pauseBtn: HTMLElement;
@@ -57,6 +60,11 @@ export class TouchControls {
 
   private touchSensitivity = 1.0;
   private maxRadius = 54;
+  private customJoystickAnchor: { xPct: number | null; yPct: number | null } = {
+    xPct: null,
+    yPct: null,
+  };
+  private customJoystickScale = 1;
 
   // Per-pointer tracking keyed strictly by PointerEvent.pointerId (true multi-touch)
   private joyPointerId: number | null = null;
@@ -67,9 +75,13 @@ export class TouchControls {
   private lookLastX = 0;
   private lookLastY = 0;
 
-  private firePointerId: number | null = null;
-  private fireLastX = 0;
-  private fireLastY = 0;
+  private hipFirePointerId: number | null = null;
+  private hipFireLastX = 0;
+  private hipFireLastY = 0;
+
+  private adsFirePointerId: number | null = null;
+  private adsFireLastX = 0;
+  private adsFireLastY = 0;
 
   private interactPointerId: number | null = null;
   private readonly buttonPointers = new Map<HTMLElement, number>();
@@ -80,10 +92,10 @@ export class TouchControls {
   private smoothLookX = 0;
   private smoothLookY = 0;
 
-  // Cached state strings/counts so DOM isn't mutated every frame unnecessarily
-  private lastAds = false;
+  // Cached state values so DOM isn't mutated every frame unnecessarily
   private lastCrouching = false;
   private lastNvg = false;
+  private lastNvgPct = -1;
   private lastFragCount = -1;
   private lastUtilCount = -1;
   private lastUtilLabel = '';
@@ -99,18 +111,21 @@ export class TouchControls {
     this.joystickKnobEl = this.req('touch-joystick-knob');
     this.joystickSprintBadgeEl = this.req('touch-sprint-tag');
 
-    this.fireBtn = this.req('tb-fire');
-    this.adsBtn = this.req('tb-ads');
+    this.hipFireBtn = this.req('tb-fire-left');
+    this.adsFireBtn = this.req('tb-ads-fire');
     this.jumpBtn = this.req('tb-jump');
     this.crouchBtn = this.req('tb-crouch');
     this.reloadBtn = this.req('tb-reload');
-    this.swapBtn = this.req('tb-swap');
     this.fragBtn = this.req('tb-frag');
     this.fragBadgeEl = this.req('tb-frag-count');
     this.utilBtn = this.req('tb-util');
     this.utilBadgeEl = this.req('tb-util-count');
-    this.utilLabelEl = this.req('tb-util-label');
+    this.utilIconSmokeEl = this.req('tb-util-icon-smoke');
+    this.utilIconFlareEl = this.req('tb-util-icon-flare');
+    this.utilIconFlashEl = this.req('tb-util-icon-flash');
     this.nvgBtn = this.req('tb-nvg');
+    this.nvgRingFillEl = this.req('tb-nvg-ring-fill') as unknown as SVGCircleElement;
+    this.nvgRingFillEl.style.strokeDasharray = `${NVG_RING_CIRCUMFERENCE.toFixed(2)}`;
     this.interactBtn = this.req('tb-interact');
     this.interactLabelEl = this.req('tb-interact-label');
     this.pauseBtn = this.req('tb-pause');
@@ -131,9 +146,45 @@ export class TouchControls {
 
   public setSettings(sensitivity: number, opacity: number, scale: number): void {
     this.touchSensitivity = Math.max(0.25, Math.min(3.0, sensitivity));
-    this.maxRadius = 54 * Math.max(0.75, Math.min(1.4, scale));
-    this.rootEl.style.setProperty('--touch-opacity', String(Math.max(0.3, Math.min(1, opacity))));
+    this.maxRadius = 54 * Math.max(0.75, Math.min(1.4, scale)) * this.customJoystickScale;
+    this.rootEl.style.setProperty('--touch-opacity', String(Math.max(0.2, Math.min(1, opacity))));
     this.rootEl.style.setProperty('--touch-scale', String(Math.max(0.75, Math.min(1.35, scale))));
+  }
+
+  public setJoystickCustomization(
+    anchor: { xPct: number | null; yPct: number | null },
+    customScale: number
+  ): void {
+    this.customJoystickAnchor = anchor;
+    this.customJoystickScale = Math.max(0.6, Math.min(1.6, customScale));
+    if (this.joyPointerId === null) {
+      this.restoreIdleJoystickPosition();
+    }
+  }
+
+  private restoreIdleJoystickPosition(): void {
+    const { xPct, yPct } = this.customJoystickAnchor;
+    if (xPct !== null && yPct !== null) {
+      const vw = Math.max(320, window.innerWidth);
+      const vh = Math.max(240, window.innerHeight);
+      const half = 55 * this.customJoystickScale;
+      const cx = Math.max(half, Math.min(vw - half, xPct * vw));
+      const cy = Math.max(half, Math.min(vh - half, yPct * vh));
+      this.joystickBaseEl.dataset.customPos = '1';
+      this.joystickBaseEl.style.left = `${cx.toFixed(1)}px`;
+      this.joystickBaseEl.style.top = `${cy.toFixed(1)}px`;
+      this.joystickBaseEl.style.bottom = 'auto';
+      this.joystickBaseEl.style.transform = `translate(-50%, -50%) scale(${this.customJoystickScale.toFixed(2)})`;
+    } else {
+      delete this.joystickBaseEl.dataset.customPos;
+      this.joystickBaseEl.style.left = '';
+      this.joystickBaseEl.style.top = '';
+      this.joystickBaseEl.style.bottom = '';
+      this.joystickBaseEl.style.transform =
+        Math.abs(this.customJoystickScale - 1) > 0.01
+          ? `scale(${this.customJoystickScale.toFixed(2)})`
+          : '';
+    }
   }
 
   public setGameplayVisible(visible: boolean, spectating = false): void {
@@ -146,40 +197,52 @@ export class TouchControls {
   }
 
   public syncStates(states: {
-    ads: boolean;
     crouching: boolean;
     nvg: boolean;
+    nvgBattery: number;
     fragCount: number;
     utilCount: number;
     utilLabel: string;
     actionLabel: string | null;
   }): void {
-    if (states.ads !== this.lastAds) {
-      this.lastAds = states.ads;
-      this.adsBtn.classList.toggle('active', states.ads);
-    }
     if (states.crouching !== this.lastCrouching) {
       this.lastCrouching = states.crouching;
       this.crouchBtn.classList.toggle('active', states.crouching);
     }
-    if (states.nvg !== this.lastNvg) {
+
+    const batteryPct = Math.max(0, Math.min(100, Math.round(states.nvgBattery * 100)));
+    if (states.nvg !== this.lastNvg || batteryPct !== this.lastNvgPct) {
       this.lastNvg = states.nvg;
+      this.lastNvgPct = batteryPct;
       this.nvgBtn.classList.toggle('active-green', states.nvg);
+      this.nvgBtn.classList.toggle('low-battery', batteryPct <= 20);
+      const offset = NVG_RING_CIRCUMFERENCE * (1 - batteryPct / 100);
+      this.nvgRingFillEl.style.strokeDashoffset = offset.toFixed(2);
     }
+
     if (states.fragCount !== this.lastFragCount) {
       this.lastFragCount = states.fragCount;
       this.fragBadgeEl.textContent = String(states.fragCount);
       this.fragBtn.classList.toggle('empty', states.fragCount <= 0);
     }
+
     if (states.utilCount !== this.lastUtilCount) {
       this.lastUtilCount = states.utilCount;
       this.utilBadgeEl.textContent = String(states.utilCount);
       this.utilBtn.classList.toggle('empty', states.utilCount <= 0);
     }
+
     if (states.utilLabel !== this.lastUtilLabel) {
       this.lastUtilLabel = states.utilLabel;
-      this.utilLabelEl.textContent = states.utilLabel.slice(0, 5);
+      const upper = states.utilLabel.toUpperCase();
+      const isFlare = upper.includes('FLARE');
+      const isFlash = upper.includes('FLASH');
+      const isSmoke = !isFlare && !isFlash;
+      this.utilIconSmokeEl.classList.toggle('hidden', !isSmoke);
+      this.utilIconFlareEl.classList.toggle('hidden', !isFlare);
+      this.utilIconFlashEl.classList.toggle('hidden', !isFlash);
     }
+
     if (states.actionLabel !== this.lastActionLabel) {
       this.lastActionLabel = states.actionLabel;
       if (states.actionLabel) {
@@ -203,8 +266,10 @@ export class TouchControls {
   public resetAllTouches(): void {
     this.joyPointerId = null;
     this.lookPointerId = null;
-    this.firePointerId = null;
+    this.hipFirePointerId = null;
+    this.adsFirePointerId = null;
     this.interactPointerId = null;
+
     for (const btn of this.buttonPointers.keys()) {
       btn.classList.remove('pressed');
     }
@@ -217,22 +282,23 @@ export class TouchControls {
 
     this.joystickBaseEl.classList.add('idle');
     this.joystickBaseEl.classList.remove('sprinting');
-    this.joystickBaseEl.style.left = '';
-    this.joystickBaseEl.style.top = '';
+    this.restoreIdleJoystickPosition();
     this.joystickKnobEl.style.transform = 'translate(-50%, -50%)';
     this.joystickSprintBadgeEl.classList.add('hidden');
 
-    this.fireBtn.classList.remove('pressed');
+    this.hipFireBtn.classList.remove('pressed');
+    this.adsFireBtn.classList.remove('pressed', 'active');
     this.interactBtn.classList.remove('active');
+
     this.callbacks.onMove(0, 0, false);
-    this.callbacks.onFireChange(false);
+    this.callbacks.onHipFireChange(false);
+    this.callbacks.onAdsFireChange(false);
     this.callbacks.onInteractHold(false);
   }
 
   public update(dt: number): void {
     if (!this.touchEnabled || !this.gameplayActive) return;
 
-    // Responsive exponential damping for jitter-free mobile camera look
     const blend = Math.min(1, dt * 38);
     this.smoothLookX += (this.rawLookX - this.smoothLookX) * blend;
     this.smoothLookY += (this.rawLookY - this.smoothLookY) * blend;
@@ -246,7 +312,6 @@ export class TouchControls {
     this.smoothLookY *= Math.max(0, 1 - blend);
 
     if (Math.abs(emitX) > 0.001 || Math.abs(emitY) > 0.001) {
-      // Precision-to-flick sensitivity curve: accurate micro-aim, snappy turns
       const mag = Math.hypot(emitX, emitY);
       const accel = 1 + Math.min(0.6, mag * 0.024);
       const gain = 2.0 * this.touchSensitivity * accel;
@@ -266,8 +331,52 @@ export class TouchControls {
     return e.pointerType !== 'mouse';
   }
 
+  private bindDragFireButton(
+    el: HTMLElement,
+    getId: () => number | null,
+    setId: (id: number | null) => void,
+    getLast: () => [number, number],
+    setLast: (x: number, y: number) => void,
+    onChange: (held: boolean) => void
+  ): void {
+    el.addEventListener('pointerdown', (e: PointerEvent) => {
+      if (!this.isTouchLike(e) || !this.gameplayActive) return;
+      e.preventDefault();
+      e.stopPropagation();
+      if (getId() !== null) return;
+      setId(e.pointerId);
+      setLast(e.clientX, e.clientY);
+      this.tryCapture(el, e.pointerId);
+      el.classList.add('pressed');
+      onChange(true);
+    });
+
+    el.addEventListener('pointermove', (e: PointerEvent) => {
+      if (e.pointerId !== getId()) return;
+      e.preventDefault();
+      e.stopPropagation();
+      const [lx, ly] = getLast();
+      const dx = e.clientX - lx;
+      const dy = e.clientY - ly;
+      setLast(e.clientX, e.clientY);
+      this.rawLookX += dx;
+      this.rawLookY += dy;
+    });
+
+    const release = (e: PointerEvent): void => {
+      if (e.pointerId !== getId()) return;
+      e.preventDefault();
+      e.stopPropagation();
+      setId(null);
+      el.classList.remove('pressed');
+      onChange(false);
+    };
+    el.addEventListener('pointerup', release);
+    el.addEventListener('pointercancel', release);
+    el.addEventListener('lostpointercapture', release);
+  }
+
   private bindEvents(): void {
-    // Enable touch controls automatically on first real touch/pen event
     window.addEventListener(
       'pointerdown',
       (e: PointerEvent) => {
@@ -282,7 +391,6 @@ export class TouchControls {
       { passive: true, capture: true }
     );
 
-    // Clear all active pointers cleanly on resize / orientation / window blur
     window.addEventListener('resize', () => this.resetAllTouches());
     window.addEventListener('orientationchange', () => this.resetAllTouches());
     window.addEventListener('blur', () => this.resetAllTouches());
@@ -295,12 +403,13 @@ export class TouchControls {
       this.joyPointerId = e.pointerId;
       this.tryCapture(this.leftZoneEl, e.pointerId);
 
-      // Clamp origin slightly inward so floating ring never clips off screen edges
       const pad = Math.min(this.maxRadius * 0.65, 36);
       this.joyOriginX = Math.max(pad, Math.min(window.innerWidth * 0.45, e.clientX));
       this.joyOriginY = Math.max(pad, Math.min(window.innerHeight - pad, e.clientY));
       this.joystickBaseEl.style.left = `${this.joyOriginX}px`;
       this.joystickBaseEl.style.top = `${this.joyOriginY}px`;
+      this.joystickBaseEl.style.bottom = 'auto';
+      this.joystickBaseEl.style.transform = `translate(-50%, -50%) scale(${this.customJoystickScale.toFixed(2)})`;
       this.joystickBaseEl.classList.remove('idle');
       this.updateJoystickKnob(e.clientX, e.clientY);
     });
@@ -316,8 +425,7 @@ export class TouchControls {
       this.joyPointerId = null;
       this.joystickBaseEl.classList.add('idle');
       this.joystickBaseEl.classList.remove('sprinting');
-      this.joystickBaseEl.style.left = '';
-      this.joystickBaseEl.style.top = '';
+      this.restoreIdleJoystickPosition();
       this.joystickKnobEl.style.transform = 'translate(-50%, -50%)';
       this.joystickSprintBadgeEl.classList.add('hidden');
       this.callbacks.onMove(0, 0, false);
@@ -356,46 +464,40 @@ export class TouchControls {
     this.rightLookZoneEl.addEventListener('pointercancel', endLook);
     this.rightLookZoneEl.addEventListener('lostpointercapture', endLook);
 
-    // ---------------- PRIMARY FIRE BUTTON (WITH DRAG-TO-AIM) ----------------
-    this.fireBtn.addEventListener('pointerdown', (e: PointerEvent) => {
-      if (!this.isTouchLike(e) || !this.gameplayActive) return;
-      e.preventDefault();
-      e.stopPropagation();
-      if (this.firePointerId !== null) return;
-      this.firePointerId = e.pointerId;
-      this.fireLastX = e.clientX;
-      this.fireLastY = e.clientY;
-      this.tryCapture(this.fireBtn, e.pointerId);
-      this.fireBtn.classList.add('pressed');
-      this.callbacks.onFireChange(true);
-    });
+    // ---------------- LEFT HIP-FIRE (HOLD TO FIRE, DRAG TO AIM) ----------------
+    this.bindDragFireButton(
+      this.hipFireBtn,
+      () => this.hipFirePointerId,
+      (id) => {
+        this.hipFirePointerId = id;
+      },
+      () => [this.hipFireLastX, this.hipFireLastY],
+      (x, y) => {
+        this.hipFireLastX = x;
+        this.hipFireLastY = y;
+      },
+      (held) => this.callbacks.onHipFireChange(held)
+    );
 
-    this.fireBtn.addEventListener('pointermove', (e: PointerEvent) => {
-      if (e.pointerId !== this.firePointerId) return;
-      e.preventDefault();
-      e.stopPropagation();
-      const dx = e.clientX - this.fireLastX;
-      const dy = e.clientY - this.fireLastY;
-      this.fireLastX = e.clientX;
-      this.fireLastY = e.clientY;
-      this.rawLookX += dx;
-      this.rawLookY += dy;
-    });
-
-    const endFire = (e: PointerEvent): void => {
-      if (e.pointerId !== this.firePointerId) return;
-      e.preventDefault();
-      e.stopPropagation();
-      this.firePointerId = null;
-      this.fireBtn.classList.remove('pressed');
-      this.callbacks.onFireChange(false);
-    };
-    this.fireBtn.addEventListener('pointerup', endFire);
-    this.fireBtn.addEventListener('pointercancel', endFire);
-    this.fireBtn.addEventListener('lostpointercapture', endFire);
+    // ---------------- RIGHT ADS + FIRE (HOLD TO ADS + FIRE, DRAG TO AIM) ----------------
+    this.bindDragFireButton(
+      this.adsFireBtn,
+      () => this.adsFirePointerId,
+      (id) => {
+        this.adsFirePointerId = id;
+      },
+      () => [this.adsFireLastX, this.adsFireLastY],
+      (x, y) => {
+        this.adsFireLastX = x;
+        this.adsFireLastY = y;
+      },
+      (held) => {
+        this.adsFireBtn.classList.toggle('active', held);
+        this.callbacks.onAdsFireChange(held);
+      }
+    );
 
     // ---------------- TACTICAL ACTION BUTTONS ----------------
-    this.bindTap(this.adsBtn, () => this.callbacks.onAdsToggle());
     this.bindTap(this.jumpBtn, () => this.callbacks.onJump());
     this.bindTap(this.crouchBtn, () => {
       const crouched = this.callbacks.onCrouchToggle();
@@ -403,13 +505,12 @@ export class TouchControls {
       this.crouchBtn.classList.toggle('active', crouched);
     });
     this.bindTap(this.reloadBtn, () => this.callbacks.onReload());
-    this.bindTap(this.swapBtn, () => this.callbacks.onSwapWeapon());
     this.bindTap(this.fragBtn, () => this.callbacks.onThrowFrag());
     this.bindTap(this.utilBtn, () => this.callbacks.onThrowUtility());
     this.bindTap(this.nvgBtn, () => this.callbacks.onToggleNvg());
     this.bindTap(this.pauseBtn, () => this.callbacks.onPause());
 
-    // ---------------- CONTEXTUAL INTERACT BUTTON (TAP OR HOLD) ----------------
+    // ---------------- CONTEXTUAL CIRCULAR INTERACT BUTTON ----------------
     this.interactBtn.addEventListener('pointerdown', (e: PointerEvent) => {
       if (!this.isTouchLike(e) || !this.gameplayActive) return;
       e.preventDefault();
@@ -463,7 +564,7 @@ export class TouchControls {
     const dx = clientX - this.joyOriginX;
     const dy = clientY - this.joyOriginY;
     const dist = Math.hypot(dx, dy);
-    const maxR = this.maxRadius;
+    const maxR = Math.max(24, this.maxRadius);
 
     let clampedX = dx;
     let clampedY = dy;
