@@ -5,6 +5,7 @@ export interface PlayerMoveState {
   grounded: boolean;
   sprinting: boolean;
   crouching: boolean;
+  sliding: boolean;
   horizontalSpeed: number;
   maxSpeed: number;
   lookDeltaX: number;
@@ -22,7 +23,9 @@ export class PlayerController {
   private readonly crouchHeight = 1.12;
   private readonly standEyeHeight = 1.56;
   private readonly crouchEyeHeight = 0.98;
-  public readonly stepHeight = 0.36;
+  private readonly slideEyeHeight = 0.76;
+  public readonly stepHeight = 0.44;
+  private readonly lastSafePos = new THREE.Vector3();
 
   private currentHeight = 1.75;
   private currentEyeHeight = 1.56;
@@ -31,6 +34,10 @@ export class PlayerController {
   private readonly walkSpeed = 7.2;
   private readonly sprintSpeed = 10.4;
   private readonly crouchSpeed = 4.1;
+  private readonly slideDuration = 0.65;
+  private readonly slideCooldownDuration = 0.8;
+  private readonly slideStartSpeed = 15.08;
+  private readonly slideEndSpeed = 4.3;
   private readonly jumpSpeed = 8.2;
   private readonly gravity = 22.0;
   private readonly groundAccel = 56.0;
@@ -40,6 +47,12 @@ export class PlayerController {
   private yaw = 0;
   private pitch = 0;
   private grounded = false;
+  private lastSprinting = false;
+  private sliding = false;
+  private slideTimer = 0;
+  private slideCooldown = 0;
+  private slideTiltRad = 0;
+  private readonly slideDir = new THREE.Vector3();
   private sensitivityMultiplier = 1.0;
 
   private readonly keys = new Set<string>();
@@ -61,6 +74,7 @@ export class PlayerController {
   private readonly onJump: () => void;
   private readonly onLand: (impactSpeed: number) => void;
   private readonly onFootstep: (sprinting: boolean, crouching: boolean) => void;
+  private readonly onSlide?: () => void;
 
   private readonly baseFov = 75;
   private readonly sprintFov = 82;
@@ -78,14 +92,17 @@ export class PlayerController {
       onJump: () => void;
       onLand: (impactSpeed: number) => void;
       onFootstep: (sprinting: boolean, crouching: boolean) => void;
+      onSlide?: () => void;
     }
   ) {
     this.camera = camera;
     this.collision = collision;
     this.position.copy(spawnPoint);
+    this.lastSafePos.copy(spawnPoint);
     this.onJump = callbacks.onJump;
     this.onLand = callbacks.onLand;
     this.onFootstep = callbacks.onFootstep;
+    this.onSlide = callbacks.onSlide;
 
     this.camera.rotation.order = 'YXZ';
     this.syncCameraImmediate();
@@ -124,6 +141,14 @@ export class PlayerController {
   }
 
   public toggleTouchCrouch(): boolean {
+    if (this.sliding) {
+      return true;
+    }
+    if (!this.touchCrouchToggle && !this.crouching && this.canTriggerSlide()) {
+      if (this.startSlide()) {
+        return true;
+      }
+    }
     if (this.touchCrouchToggle) {
       if (this.canStandUp()) {
         this.touchCrouchToggle = false;
@@ -134,16 +159,51 @@ export class PlayerController {
     return this.touchCrouchToggle;
   }
 
+  private canTriggerSlide(): boolean {
+    if (!this.grounded || this.sliding || this.slideCooldown > 0) return false;
+    const horizSpeed = Math.hypot(this.velocity.x, this.velocity.z);
+    if (horizSpeed < this.walkSpeed * 0.72) return false;
+    const keyForward =
+      (this.keys.has('KeyW') || this.keys.has('ArrowUp') ? 1 : 0) -
+      (this.keys.has('KeyS') || this.keys.has('ArrowDown') ? 1 : 0);
+    const shiftSprinting = this.isShiftHeld() && keyForward > 0;
+    const touchSprinting = this.touchAutoSprint && this.touchMoveForward > 0.35;
+    return this.lastSprinting || shiftSprinting || touchSprinting;
+  }
+
+  private startSlide(): boolean {
+    const horizSpeed = Math.hypot(this.velocity.x, this.velocity.z);
+    if (horizSpeed > 0.8) {
+      this.slideDir.set(this.velocity.x / horizSpeed, 0, this.velocity.z / horizSpeed);
+    } else {
+      this.slideDir.set(-Math.sin(this.yaw), 0, -Math.cos(this.yaw)).normalize();
+    }
+    this.sliding = true;
+    this.slideTimer = this.slideDuration;
+    this.crouching = true;
+    this.touchCrouchToggle = true;
+    this.velocity.x = this.slideDir.x * this.slideStartSpeed;
+    this.velocity.z = this.slideDir.z * this.slideStartSpeed;
+    this.onSlide?.();
+    return true;
+  }
+
   public triggerJump(): void {
     this.jumpQueued = true;
   }
 
   public resetToSpawn(spawnPoint: THREE.Vector3, initialYaw = 0): void {
     this.position.copy(spawnPoint);
+    this.lastSafePos.copy(spawnPoint);
     this.velocity.set(0, 0, 0);
     this.yaw = initialYaw;
     this.pitch = 0;
     this.crouching = false;
+    this.sliding = false;
+    this.slideTimer = 0;
+    this.slideCooldown = 0;
+    this.slideTiltRad = 0;
+    this.lastSprinting = false;
     this.currentHeight = this.standHeight;
     this.currentEyeHeight = this.standEyeHeight;
     this.currentFov = this.baseFov;
@@ -164,9 +224,17 @@ export class PlayerController {
   }
 
   public handleKeyDown(code: string): void {
+    const isFresh = !this.keys.has(code);
     this.keys.add(code);
     if (code === 'Space') {
       this.jumpQueued = true;
+    } else if (
+      isFresh &&
+      (code === 'KeyC' || code === 'ControlLeft' || code === 'ControlRight') &&
+      !this.crouching &&
+      this.canTriggerSlide()
+    ) {
+      this.startSlide();
     }
   }
 
@@ -207,7 +275,8 @@ export class PlayerController {
     aiming = false,
     adsTargetFov: number | null = null,
     breathYaw = 0,
-    breathPitch = 0
+    breathPitch = 0,
+    extraRoll = 0
   ): PlayerMoveState {
     const clampedDt = Math.min(dt, 0.05);
 
@@ -218,10 +287,13 @@ export class PlayerController {
 
     if (!active) {
       this.jumpQueued = false;
+      this.lastSprinting = false;
+      this.sliding = false;
       return {
         grounded: this.grounded,
         sprinting: false,
         crouching: this.crouching,
+        sliding: false,
         horizontalSpeed: 0,
         maxSpeed: this.walkSpeed,
         lookDeltaX: 0,
@@ -229,23 +301,15 @@ export class PlayerController {
       };
     }
 
-    // Crouch state with headroom check
-    const wantsCrouch =
-      this.touchCrouchToggle ||
+    if (this.slideCooldown > 0) {
+      this.slideCooldown = Math.max(0, this.slideCooldown - clampedDt);
+    }
+
+    // Crouch / Slide state with headroom check
+    const keyCrouchHeld =
       this.keys.has('KeyC') ||
       this.keys.has('ControlLeft') ||
       this.keys.has('ControlRight');
-    if (wantsCrouch) {
-      this.crouching = true;
-    } else if (this.crouching && this.canStandUp()) {
-      this.crouching = false;
-    }
-
-    const targetHeight = this.crouching ? this.crouchHeight : this.standHeight;
-    const targetEye = this.crouching ? this.crouchEyeHeight : this.standEyeHeight;
-    const crouchLerp = Math.min(1, clampedDt * 14);
-    this.currentHeight = THREE.MathUtils.lerp(this.currentHeight, targetHeight, crouchLerp);
-    this.currentEyeHeight = THREE.MathUtils.lerp(this.currentEyeHeight, targetEye, crouchLerp);
 
     // Movement input (keyboard + floating analog joystick)
     const keyForward =
@@ -258,18 +322,51 @@ export class PlayerController {
     const moveForward = Math.abs(this.touchMoveForward) > 0.01 ? this.touchMoveForward : keyForward;
     const moveRight = Math.abs(this.touchMoveRight) > 0.01 ? this.touchMoveRight : keyRight;
 
-    const wantsSprint =
-      !this.crouching &&
-      !aiming &&
-      (((this.keys.has('ShiftLeft') || this.keys.has('ShiftRight')) && keyForward > 0) ||
-        (this.touchAutoSprint && this.touchMoveForward > 0.35));
-    const maxSpeed = this.crouching
-      ? this.crouchSpeed
-      : aiming
-        ? this.walkSpeed * 0.65
-        : wantsSprint
-          ? this.sprintSpeed
-          : this.walkSpeed;
+    const fullForwardInput =
+      ((this.keys.has('ShiftLeft') || this.keys.has('ShiftRight')) && keyForward > 0) ||
+      (this.touchAutoSprint && this.touchMoveForward > 0.35);
+
+    if (this.sliding) {
+      this.crouching = true;
+      if (this.jumpQueued && this.grounded) {
+        // Jump cleanly cancels tactical slide
+        this.sliding = false;
+        this.slideTimer = 0;
+        this.slideCooldown = this.slideCooldownDuration;
+        if (this.canStandUp()) {
+          this.touchCrouchToggle = false;
+          this.crouching = false;
+        }
+      }
+    } else {
+      const wantsCrouch = this.touchCrouchToggle || keyCrouchHeld;
+      if (wantsCrouch) {
+        this.crouching = true;
+      } else if (this.crouching && this.canStandUp()) {
+        this.crouching = false;
+      }
+    }
+
+    const targetHeight = this.crouching || this.sliding ? this.crouchHeight : this.standHeight;
+    const targetEye = this.sliding
+      ? this.slideEyeHeight
+      : this.crouching
+        ? this.crouchEyeHeight
+        : this.standEyeHeight;
+    const crouchLerp = Math.min(1, clampedDt * (this.sliding ? 18 : 14));
+    this.currentHeight = THREE.MathUtils.lerp(this.currentHeight, targetHeight, crouchLerp);
+    this.currentEyeHeight = THREE.MathUtils.lerp(this.currentEyeHeight, targetEye, crouchLerp);
+
+    const wantsSprint = !this.crouching && !this.sliding && !aiming && fullForwardInput;
+    const maxSpeed = this.sliding
+      ? this.slideStartSpeed
+      : this.crouching
+        ? this.crouchSpeed
+        : aiming
+          ? this.walkSpeed * 0.65
+          : wantsSprint
+            ? this.sprintSpeed
+            : this.walkSpeed;
 
     this.forwardVec.set(-Math.sin(this.yaw), 0, -Math.cos(this.yaw));
     this.rightVec.set(Math.cos(this.yaw), 0, -Math.sin(this.yaw));
@@ -281,25 +378,43 @@ export class PlayerController {
       this.wishDir.normalize();
     }
 
-    if (this.grounded) {
-      const horizSpeed = Math.hypot(this.velocity.x, this.velocity.z);
-      if (horizSpeed > 0.0001) {
-        const drop = horizSpeed * this.groundFriction * clampedDt;
-        const newSpeed = Math.max(0, horizSpeed - drop);
-        const scale = newSpeed / horizSpeed;
-        this.velocity.x *= scale;
-        this.velocity.z *= scale;
-      }
+    let slideProgress = 0;
+    if (this.sliding) {
+      this.slideTimer = Math.max(0, this.slideTimer - clampedDt);
+      slideProgress = 1 - this.slideTimer / this.slideDuration;
+      const decelEase = 1 - Math.pow(1 - slideProgress, 2);
+      const slideSpeed = THREE.MathUtils.lerp(this.slideStartSpeed, this.slideEndSpeed, decelEase);
 
+      // Gentle directional curve with A/D or joystick strafe while sliding
+      if (Math.abs(moveRight) > 0.05) {
+        this.slideDir.addScaledVector(this.rightVec, moveRight * clampedDt * 1.15).normalize();
+      }
+      this.velocity.x = this.slideDir.x * slideSpeed;
+      this.velocity.z = this.slideDir.z * slideSpeed;
+    } else if (this.grounded) {
       if (this.wishDir.lengthSq() > 0) {
-        const accel = this.groundAccel * clampedDt;
-        this.velocity.x += this.wishDir.x * accel;
-        this.velocity.z += this.wishDir.z * accel;
-        const speed = Math.hypot(this.velocity.x, this.velocity.z);
-        if (speed > maxSpeed) {
-          const clampScale = maxSpeed / speed;
-          this.velocity.x *= clampScale;
-          this.velocity.z *= clampScale;
+        const targetVx = this.wishDir.x * maxSpeed;
+        const targetVz = this.wishDir.z * maxSpeed;
+        const dvx = targetVx - this.velocity.x;
+        const dvz = targetVz - this.velocity.z;
+        const dist = Math.hypot(dvx, dvz);
+        const maxDelta = this.groundAccel * clampedDt;
+        if (dist <= maxDelta || dist < 0.0001) {
+          this.velocity.x = targetVx;
+          this.velocity.z = targetVz;
+        } else {
+          const k = maxDelta / dist;
+          this.velocity.x += dvx * k;
+          this.velocity.z += dvz * k;
+        }
+      } else {
+        const horizSpeed = Math.hypot(this.velocity.x, this.velocity.z);
+        if (horizSpeed > 0.0001) {
+          const drop = horizSpeed * this.groundFriction * clampedDt;
+          const newSpeed = Math.max(0, horizSpeed - drop);
+          const scale = newSpeed / horizSpeed;
+          this.velocity.x *= scale;
+          this.velocity.z *= scale;
         }
       }
     } else if (this.wishDir.lengthSq() > 0) {
@@ -331,26 +446,64 @@ export class PlayerController {
     }
 
     const horizontalSpeed = Math.hypot(this.velocity.x, this.velocity.z);
-    const isSprinting = wantsSprint && horizontalSpeed > this.walkSpeed * 0.9;
 
-    // Footstep cadence
-    if (this.grounded && horizontalSpeed > 0.8) {
+    if (this.sliding) {
+      // If wall blocked forward motion, glide along tangent or end slide early without sticking
+      if (horizontalSpeed > 0.35) {
+        this.slideDir.set(this.velocity.x / horizontalSpeed, 0, this.velocity.z / horizontalSpeed);
+      }
+      const blockedEarly = horizontalSpeed < 1.8 && slideProgress > 0.14;
+      if (this.slideTimer <= 0 || blockedEarly) {
+        this.sliding = false;
+        this.slideTimer = 0;
+        this.slideCooldown = this.slideCooldownDuration;
+        if (fullForwardInput && !keyCrouchHeld && this.canStandUp()) {
+          this.touchCrouchToggle = false;
+          this.crouching = false;
+        } else {
+          this.crouching = true;
+          this.touchCrouchToggle = !keyCrouchHeld || this.touchAutoSprint;
+        }
+      }
+    }
+
+    const targetSlideTilt = this.sliding && !aiming ? 0.055 : 0;
+    this.slideTiltRad = THREE.MathUtils.lerp(
+      this.slideTiltRad,
+      targetSlideTilt,
+      Math.min(1, clampedDt * 12)
+    );
+
+    const isSprinting = wantsSprint && horizontalSpeed > this.walkSpeed * 0.9;
+    this.lastSprinting = isSprinting;
+
+    // Footstep cadence (suppressed during continuous slide)
+    if (this.grounded && !this.sliding && horizontalSpeed > 0.8) {
       this.footstepAccum += horizontalSpeed * clampedDt;
       const stepStride = isSprinting ? 2.15 : this.crouching ? 1.35 : 1.75;
       if (this.footstepAccum >= stepStride) {
         this.footstepAccum -= stepStride;
         this.onFootstep(isSprinting, this.crouching);
       }
-    } else {
+    } else if (!this.sliding) {
       this.footstepAccum = 0.6;
     }
 
-    this.syncCamera(clampedDt, isSprinting, adsTargetFov, breathYaw, breathPitch);
+    this.syncCamera(
+      clampedDt,
+      isSprinting,
+      this.sliding,
+      adsTargetFov,
+      breathYaw,
+      breathPitch,
+      extraRoll + this.slideTiltRad
+    );
 
     return {
       grounded: this.grounded,
       sprinting: isSprinting,
       crouching: this.crouching,
+      sliding: this.sliding,
       horizontalSpeed,
       maxSpeed,
       lookDeltaX: this.lastFrameLookX,
@@ -408,11 +561,20 @@ export class PlayerController {
       return true; // Landed cleanly
     }
 
-    this.syncCamera(clampedDt, false, null, 0, 0);
+    this.syncCamera(clampedDt, false, false, null, 0, 0, 0);
     return false;
   }
 
   private canStandUp(): boolean {
+    if (this.collision.meshCollider) {
+      return this.collision.meshCollider.hasHeadroom(
+        this.position.x,
+        this.position.y,
+        this.position.z,
+        this.radius,
+        this.standHeight
+      );
+    }
     const feetY = this.position.y;
     const neededTop = feetY + this.standHeight;
     for (const box of this.collision.boxes) {
@@ -427,6 +589,85 @@ export class PlayerController {
   private stepPhysics(dt: number): void {
     const wasGrounded = this.grounded;
     const prevY = this.position.y;
+    const meshCol = this.collision.meshCollider;
+
+    if (meshCol) {
+      this.position.x += this.velocity.x * dt;
+      this.position.z += this.velocity.z * dt;
+      meshCol.resolveCylinderHorizontal(
+        this.position,
+        this.velocity,
+        this.radius,
+        this.currentHeight,
+        this.stepHeight
+      );
+
+      this.velocity.y -= this.gravity * dt;
+      this.position.y += this.velocity.y * dt;
+
+      if (this.velocity.y > 0) {
+        meshCol.clampCeiling(
+          this.position,
+          this.velocity,
+          this.radius,
+          prevY + this.currentHeight,
+          this.currentHeight
+        );
+      }
+
+      const maxStepUp = wasGrounded ? this.stepHeight : 0.14;
+      let supportY = meshCol.sampleFloorHeight(
+        this.position.x,
+        this.position.z,
+        prevY + maxStepUp,
+        0.26
+      );
+      if (supportY === null) {
+        supportY = meshCol.sampleFloorHeight(
+          this.position.x,
+          this.position.z,
+          prevY + 1.2,
+          0.42
+        );
+      }
+
+      if (supportY !== null) {
+        if (this.velocity.y <= 0) {
+          const snapDown = wasGrounded ? 0.34 : 0.02;
+          if (this.position.y <= supportY + snapDown && this.position.y >= supportY - 0.85) {
+            const impactSpeed = -this.velocity.y;
+            this.position.y = supportY;
+            this.velocity.y = 0;
+            this.grounded = true;
+            this.lastSafePos.copy(this.position);
+            if (!wasGrounded && impactSpeed > 3.2) {
+              this.onLand(Math.min(1, impactSpeed / 12));
+            }
+            return;
+          }
+        }
+        if (this.position.y <= supportY) {
+          const impactSpeed = -this.velocity.y;
+          this.position.y = supportY;
+          this.velocity.y = 0;
+          this.grounded = true;
+          this.lastSafePos.copy(this.position);
+          if (!wasGrounded && impactSpeed > 3.2) {
+            this.onLand(Math.min(1, impactSpeed / 12));
+          }
+          return;
+        }
+      } else if (this.position.y < meshCol.minY - 4.0) {
+        // Safety recovery: prevent falling below static mesh bounds
+        this.position.copy(this.lastSafePos);
+        this.velocity.set(0, 0, 0);
+        this.grounded = true;
+        return;
+      }
+
+      this.grounded = false;
+      return;
+    }
 
     const dx = this.velocity.x * dt;
     this.position.x += dx;
@@ -587,9 +828,11 @@ export class PlayerController {
   private syncCamera(
     dt: number,
     sprinting: boolean,
+    sliding = false,
     adsTargetFov: number | null = null,
     breathYaw = 0,
-    breathPitch = 0
+    breathPitch = 0,
+    cameraRoll = 0
   ): void {
     this.camera.position.set(
       this.position.x,
@@ -598,8 +841,16 @@ export class PlayerController {
     );
     this.camera.rotation.y = this.yaw + breathYaw;
     this.camera.rotation.x = this.pitch + breathPitch;
+    this.camera.rotation.z = cameraRoll;
 
-    const targetFov = adsTargetFov !== null ? adsTargetFov : sprinting ? this.sprintFov : this.baseFov;
+    const targetFov =
+      adsTargetFov !== null
+        ? adsTargetFov
+        : sliding
+          ? this.sprintFov + 2
+          : sprinting
+            ? this.sprintFov
+            : this.baseFov;
     if (dt > 0 && Math.abs(this.currentFov - targetFov) > 0.01) {
       this.currentFov = THREE.MathUtils.lerp(
         this.currentFov,

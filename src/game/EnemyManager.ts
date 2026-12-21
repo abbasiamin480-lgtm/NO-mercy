@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { EntryAlley } from './ArenaMap';
-import { ArenaCollisionWorld, sampleRampHeight } from './CollisionTypes';
+import { ArenaCollisionWorld, sampleArenaFloorY } from './CollisionTypes';
 import { DifficultyLevel, GameMode } from './Loadouts';
 import { SoldierModelFactory, SoldierRig, TeamColor } from './SoldierModel';
 import { hasTacticalLineOfSight, pickCoverPoint } from './TacticalCover';
@@ -46,6 +46,8 @@ interface EnemyEntity {
   burstCooldown: number;
   shotIntervalTimer: number;
   grenadeCooldown: number;
+  losTimer: number;
+  lastCanSee: boolean;
 
   flashTimer: number;
   staggerTimer: number;
@@ -372,6 +374,8 @@ export class EnemyManager {
       burstCooldown: 0.9 + Math.random() * 0.9,
       shotIntervalTimer: 0,
       grenadeCooldown: 10 + Math.random() * 10,
+      losTimer: (id % 4) * 0.03,
+      lastCanSee: false,
       flashTimer: 0,
       staggerTimer: 0,
       dead: false,
@@ -547,11 +551,23 @@ export class EnemyManager {
         Math.min(1, dt * 8)
       );
 
-      e.position.x += e.velocity.x * dt;
-      this.resolveEnemyAxis(e, 'x', e.velocity.x * dt);
-      e.position.z += e.velocity.z * dt;
-      this.resolveEnemyAxis(e, 'z', e.velocity.z * dt);
-      e.position.y = this.sampleGroundY(e.position.x, e.position.z, e.position.y + 0.4);
+      if (this.collision.meshCollider) {
+        e.position.x += e.velocity.x * dt;
+        e.position.z += e.velocity.z * dt;
+        this.collision.meshCollider.resolveCylinderHorizontal(
+          e.position,
+          e.velocity,
+          e.radius,
+          1.75,
+          0.44
+        );
+      } else {
+        e.position.x += e.velocity.x * dt;
+        this.resolveEnemyAxis(e, 'x', e.velocity.x * dt);
+        e.position.z += e.velocity.z * dt;
+        this.resolveEnemyAxis(e, 'z', e.velocity.z * dt);
+      }
+      e.position.y = this.sampleGroundY(e.position.x, e.position.z, e.position.y + 0.45);
       e.rig.root.position.copy(e.position);
 
       const targetYaw = Math.atan2(engagePos.x - e.position.x, engagePos.z - e.position.z);
@@ -598,13 +614,18 @@ export class EnemyManager {
 
     if (dist > maxEngageRange) return;
 
-    const canSee = hasTacticalLineOfSight(
-      this.losRaycaster,
-      e.position,
-      targetPos,
-      this.arenaShootables,
-      this.callbacks.isSmokeBlocked
-    );
+    e.losTimer -= dt;
+    if (e.losTimer <= 0) {
+      e.losTimer = 0.12 + Math.random() * 0.04;
+      e.lastCanSee = hasTacticalLineOfSight(
+        this.losRaycaster,
+        e.position,
+        targetPos,
+        this.arenaShootables,
+        this.callbacks.isSmokeBlocked
+      );
+    }
+    const canSee = e.lastCanSee;
 
     if (e.burstRemaining > 0) {
       e.shotIntervalTimer -= dt;
@@ -674,11 +695,22 @@ export class EnemyManager {
     if (forward.lengthSq() < 0.001) return steer;
 
     const probeDist = 2.0;
+    const meshCol = this.collision.meshCollider;
     for (const ang of [0, 0.65, -0.65]) {
       const cos = Math.cos(ang);
       const sin = Math.sin(ang);
       const fx = forward.x * cos - forward.z * sin;
       const fz = forward.x * sin + forward.z * cos;
+
+      if (meshCol) {
+        const hit = meshCol.probeHorizontal(pos.x, pos.y + 0.95, pos.z, fx, fz, probeDist);
+        if (hit) {
+          steer.x += hit.nx;
+          steer.z += hit.nz;
+        }
+        continue;
+      }
+
       const px = pos.x + fx * probeDist;
       const pz = pos.z + fz * probeDist;
 
@@ -728,17 +760,7 @@ export class EnemyManager {
   }
 
   private sampleGroundY(x: number, z: number, maxStepY: number): number {
-    let highest = 0;
-    for (const box of this.collision.boxes) {
-      if (x > box.minX && x < box.maxX && z > box.minZ && z < box.maxZ) {
-        if (box.maxY <= maxStepY && box.maxY > highest) highest = box.maxY;
-      }
-    }
-    for (const ramp of this.collision.ramps) {
-      const ry = sampleRampHeight(ramp, x, z, 0.05);
-      if (ry !== null && ry <= maxStepY && ry > highest) highest = ry;
-    }
-    return highest;
+    return sampleArenaFloorY(this.collision, x, z, maxStepY, maxStepY - 0.45);
   }
 }
 

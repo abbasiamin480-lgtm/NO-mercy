@@ -76,7 +76,7 @@ export class PickupManager {
 
   public spawnPickup(kind: PickupKind, position: THREE.Vector3): void {
     const root = new THREE.Group();
-    const baseY = Math.max(0.28, position.y + 0.35);
+    const baseY = position.y + 0.35;
     root.position.set(position.x, baseY, position.z);
 
     if (kind === 'medkit') {

@@ -3,7 +3,7 @@ import { TeamColor } from './SoldierModel';
 import { ThrowableKind } from './ThrowableManager';
 import { WeaponType } from './WeaponModel';
 
-export type LanSubMode = 'team_battle' | 'search_destroy';
+export type LanSubMode = 'team_battle' | 'search_destroy' | 'battle_royale';
 
 export interface LanLobbyConfig {
   mode: LanSubMode;

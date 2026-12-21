@@ -534,7 +534,7 @@ export class Atmosphere {
     slot.material.opacity = slot.maxOpacity;
     slot.sprite.position.set(
       alley.flarePos.x + (Math.random() - 0.5) * 1.6,
-      0.35 + Math.random() * 0.4,
+      alley.flarePos.y + 0.22 + Math.random() * 0.4,
       alley.flarePos.z + (Math.random() - 0.5) * 1.6
     );
     slot.sprite.scale.setScalar(slot.startScale);

@@ -501,6 +501,37 @@ export class CombatEffects {
     }
   }
 
+  /** Lightweight ground dust specks spawned at the start of a tactical slide (reuses sparkPool, zero GC). */
+  public spawnSlideDust(feetPos: THREE.Vector3): void {
+    const count = Math.max(2, Math.round(6 * this.particleScale));
+    for (let i = 0; i < count; i++) {
+      const slot = this.acquireSparkSlot();
+      if (!slot) break;
+      slot.active = true;
+      slot.age = 0;
+      slot.lifetime = 0.24 + Math.random() * 0.16;
+      slot.baseScaleX = 1.6;
+      slot.baseScaleY = 1.4;
+      slot.baseScaleZ = 0.8;
+      slot.mesh.geometry = this.sparkGeo;
+      slot.material.color.setHex(i % 2 === 0 ? 0xa3937e : 0x7d7264);
+      slot.material.opacity = 0.65;
+      slot.mesh.position.set(
+        feetPos.x + (Math.random() - 0.5) * 0.5,
+        feetPos.y + 0.08 + Math.random() * 0.08,
+        feetPos.z + (Math.random() - 0.5) * 0.5
+      );
+      slot.velocity.set(
+        (Math.random() - 0.5) * 2.4,
+        0.9 + Math.random() * 1.4,
+        (Math.random() - 0.5) * 2.4
+      );
+      this._lookTarget.copy(slot.mesh.position).add(slot.velocity);
+      slot.mesh.lookAt(this._lookTarget);
+      slot.mesh.visible = true;
+    }
+  }
+
   public clearScorchAndEffects(): void {
     for (let i = 0; i < this.scorchPool.length; i++) {
       this.scorchPool[i].visible = false;

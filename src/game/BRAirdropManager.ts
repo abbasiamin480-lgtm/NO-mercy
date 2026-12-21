@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { ArenaCollisionWorld, sampleRampHeight } from './CollisionTypes';
+import { ArenaCollisionWorld, sampleArenaFloorY } from './CollisionTypes';
 import { WeaponType } from './WeaponModel';
 
 export interface AirdropReward {
@@ -44,6 +44,7 @@ export class BRAirdropManager {
   private nextId = 1;
   private spawnTimer = 36; // First tactical airdrop ~36s after ground phase starts
   private elapsed = 0;
+  private boundsHalf = 88;
 
   private readonly onIncomingCallback?: () => void;
 
@@ -59,8 +60,9 @@ export class BRAirdropManager {
     this.initSmokePool();
   }
 
-  public setCollision(collision: ArenaCollisionWorld): void {
+  public setCollision(collision: ArenaCollisionWorld, boundsHalf = 88): void {
     this.collision = collision;
+    this.boundsHalf = Math.max(20, boundsHalf);
   }
 
   private createSmokeTex(): THREE.CanvasTexture {
@@ -259,8 +261,9 @@ export class BRAirdropManager {
 
     const angle = Math.random() * Math.PI * 2;
     const r = Math.random() * Math.max(4, radius * 0.48);
-    const x = THREE.MathUtils.clamp(cx + Math.cos(angle) * r, -78, 78);
-    const z = THREE.MathUtils.clamp(cz + Math.sin(angle) * r, -78, 78);
+    const maxCoord = Math.max(14, this.boundsHalf * 0.78);
+    const x = THREE.MathUtils.clamp(cx + Math.cos(angle) * r, -maxCoord, maxCoord);
+    const z = THREE.MathUtils.clamp(cz + Math.sin(angle) * r, -maxCoord, maxCoord);
     const landingY = this.sampleGroundY(x, z);
 
     const root = new THREE.Group();
@@ -346,16 +349,6 @@ export class BRAirdropManager {
   }
 
   private sampleGroundY(x: number, z: number): number {
-    let highest = 0;
-    for (const box of this.collision.boxes) {
-      if (x > box.minX && x < box.maxX && z > box.minZ && z < box.maxZ && box.maxY < 7) {
-        if (box.maxY > highest) highest = box.maxY;
-      }
-    }
-    for (const ramp of this.collision.ramps) {
-      const ry = sampleRampHeight(ramp, x, z, 0.05);
-      if (ry !== null && ry > highest) highest = ry;
-    }
-    return highest;
+    return sampleArenaFloorY(this.collision, x, z, 6.8, 0);
   }
 }

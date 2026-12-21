@@ -172,13 +172,12 @@ public class LanRelayServer extends WebSocketServer {
                     JSONObject cfg = msg.optJSONObject("config");
                     if (cfg != null) {
                         String m = cfg.optString("mode", "");
-                        if ("team_battle".equals(m) || "search_destroy".equals(m)) mode = m;
+                        if ("team_battle".equals(m) || "search_destroy".equals(m) || "battle_royale".equals(m)) mode = m;
                         String map = cfg.optString("mapId", "");
                         if ("ruined_city".equals(map) || "sector_d2".equals(map)) mapId = map;
                         String w = cfg.optString("weather", "");
                         if ("dust_day".equals(w) || "night_sandstorm".equals(w)) weather = w;
                         if (cfg.has("fillBots")) fillBots = cfg.optBoolean("fillBots", true);
-                        if ("search_destroy".equals(mode)) mapId = "sector_d2";
                     }
                     broadcastJson(buildLobbySnapshot(), -1);
                     break;

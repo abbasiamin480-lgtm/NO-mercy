@@ -41,7 +41,7 @@ export const LOADOUTS: Record<LoadoutId, LoadoutSpec> = {
     id: 1,
     name: 'ASSAULT',
     primary: 'rifle',
-    primaryLabel: 'M4A1 RIFLE',
+    primaryLabel: 'AK-47 RIFLE',
     primaryMag: 30,
     primaryReserve: 150,
     pistolMag: 12,

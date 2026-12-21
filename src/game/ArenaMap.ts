@@ -628,6 +628,8 @@ export function buildUrbanRuinsArena(
     coverPoints: COURTYARD_COVER_POINTS,
     minimapWalls,
     objectives: [
+      { label: 'B', x: -13.5, z: 1.5 },
+      { label: 'A', x: 13.5, z: -1.5 },
       { label: 'CTR', x: 0, z: 0 },
     ],
     lights: { hemi, dir: dirLight, rim: rimLight },

@@ -48,7 +48,7 @@ export class WeaponModel {
 
   // Calculated from each sight's local Y * 0.66 root scale so sights center dead-on (0, 0)
   private readonly adsPositions: Record<WeaponType, THREE.Vector3> = {
-    rifle: new THREE.Vector3(0, -0.0667, -0.31),
+    rifle: new THREE.Vector3(0, -0.0468, -0.26),
     shotgun: new THREE.Vector3(0, -0.039, -0.33),
     sniper: new THREE.Vector3(0, -0.068, -0.26),
     pistol: new THREE.Vector3(0, -0.029, -0.29),
@@ -119,6 +119,11 @@ export class WeaponModel {
     });
     const redDotMat = new THREE.MeshBasicMaterial({ color: 0xff2430 });
     const tritiumGreenMat = new THREE.MeshBasicMaterial({ color: 0x4ade80 });
+    const warmWood = new THREE.MeshLambertMaterial({ color: 0x8b4a26 });
+    const darkWood = new THREE.MeshLambertMaterial({ color: 0x673217 });
+    const akSteel = new THREE.MeshLambertMaterial({ color: 0x242830 });
+    const akDarkSteel = new THREE.MeshLambertMaterial({ color: 0x14171c });
+    const frontPostGlowMat = new THREE.MeshBasicMaterial({ color: 0xf59e0b });
 
     const addPart = (
       geo: THREE.BufferGeometry,
@@ -138,43 +143,46 @@ export class WeaponModel {
       return mesh;
     };
 
-    // ==================== 1. M4A1 RIFLE ====================
-    addPart(new THREE.BoxGeometry(0.076, 0.072, 0.36), gunmetal, 0, 0.012, -0.02, this.rifleGroup);
-    addPart(new THREE.BoxGeometry(0.07, 0.054, 0.28), matteCharcoal, 0, -0.044, 0.015, this.rifleGroup);
-    addPart(new THREE.BoxGeometry(0.014, 0.026, 0.09), matteCharcoal, 0.04, 0.015, -0.03, this.rifleGroup);
-    addPart(new THREE.BoxGeometry(0.038, 0.012, 0.48), matteCharcoal, 0, 0.053, -0.08, this.rifleGroup);
-    for (let rz = -0.3; rz <= 0.14; rz += 0.024) {
-      addPart(new THREE.BoxGeometry(0.042, 0.006, 0.01), polymer, 0, 0.06, rz, this.rifleGroup);
-    }
+    // ==================== 1. AK-47 KALASHNIKOV (OPEN IRON SIGHTS) ====================
+    // Stamped steel receiver & ribbed dust cover (top at y = 0.052, cleanly below y = 0.071 sight line)
+    addPart(new THREE.BoxGeometry(0.068, 0.062, 0.34), akSteel, 0, 0.0, -0.02, this.rifleGroup);
+    addPart(new THREE.BoxGeometry(0.06, 0.022, 0.25), akDarkSteel, 0, 0.041, 0.015, this.rifleGroup);
+    addPart(new THREE.BoxGeometry(0.008, 0.02, 0.11), akDarkSteel, 0.037, 0.008, 0.01, this.rifleGroup);
+    // Bakelite / wood pistol grip + angled wood buttstock + steel buttplate
+    addPart(new THREE.BoxGeometry(0.038, 0.118, 0.048), darkWood, 0, -0.088, 0.115, this.rifleGroup, -0.32);
+    addPart(new THREE.BoxGeometry(0.048, 0.092, 0.28), warmWood, 0, -0.028, 0.285, this.rifleGroup, 0.09);
+    addPart(new THREE.BoxGeometry(0.05, 0.102, 0.02), akDarkSteel, 0, -0.04, 0.425, this.rifleGroup, 0.09);
+    // Lower + upper wooden handguards (kept below y = 0.042 for completely clear sight picture)
+    addPart(new THREE.BoxGeometry(0.058, 0.046, 0.21), warmWood, 0, -0.006, -0.305, this.rifleGroup);
+    addPart(new THREE.BoxGeometry(0.044, 0.024, 0.175), darkWood, 0, 0.028, -0.295, this.rifleGroup);
+    // Steel barrel, under-barrel cleaning rod, angled gas block, and slant muzzle brake
+    addPart(new THREE.CylinderGeometry(0.012, 0.014, 0.4, 10), akDarkSteel, 0, 0.01, -0.56, this.rifleGroup, Math.PI / 2);
+    addPart(new THREE.CylinderGeometry(0.004, 0.004, 0.34, 6), akSteel, 0, -0.012, -0.54, this.rifleGroup, Math.PI / 2);
+    addPart(new THREE.BoxGeometry(0.026, 0.04, 0.034), akSteel, 0, 0.021, -0.44, this.rifleGroup, 0.42);
+    addPart(new THREE.CylinderGeometry(0.017, 0.015, 0.052, 10), akSteel, 0, 0.01, -0.77, this.rifleGroup, Math.PI / 2);
+    // Open Rear Sight Leaf (U-notch centered cleanly at y = 0.071 with zero obstructing center mesh)
+    addPart(new THREE.BoxGeometry(0.034, 0.016, 0.046), akDarkSteel, 0, 0.051, -0.145, this.rifleGroup);
+    addPart(new THREE.BoxGeometry(0.01, 0.015, 0.012), akDarkSteel, -0.0085, 0.066, -0.13, this.rifleGroup);
+    addPart(new THREE.BoxGeometry(0.01, 0.015, 0.012), akDarkSteel, 0.0085, 0.066, -0.13, this.rifleGroup);
+    // Front Sight Hood Ears & Crisp Open Post (post tip aligned at y = 0.071)
+    addPart(new THREE.BoxGeometry(0.026, 0.036, 0.022), akDarkSteel, 0, 0.027, -0.71, this.rifleGroup);
+    addPart(new THREE.BoxGeometry(0.004, 0.03, 0.014), akDarkSteel, -0.011, 0.061, -0.71, this.rifleGroup, 0, 0, -0.12);
+    addPart(new THREE.BoxGeometry(0.004, 0.03, 0.014), akDarkSteel, 0.011, 0.061, -0.71, this.rifleGroup, 0, 0, 0.12);
+    addPart(new THREE.CylinderGeometry(0.0018, 0.0022, 0.022, 6), akDarkSteel, 0, 0.058, -0.71, this.rifleGroup);
+    addPart(new THREE.CylinderGeometry(0.0019, 0.0019, 0.0035, 6), frontPostGlowMat, 0, 0.0695, -0.71, this.rifleGroup);
+    // AK right-side bolt carrier charging handle (reciprocates on reload)
+    this.chargingHandle = addPart(new THREE.BoxGeometry(0.036, 0.014, 0.028), akSteel, 0.042, 0.024, -0.055, this.rifleGroup);
 
-    const opticGroup = new THREE.Group();
-    opticGroup.position.set(0, 0.095, -0.01);
-    this.rifleGroup.add(opticGroup);
-    addPart(new THREE.BoxGeometry(0.036, 0.028, 0.055), matteCharcoal, 0, -0.022, 0, opticGroup);
-    addPart(new THREE.CylinderGeometry(0.026, 0.026, 0.11, 14), gunmetal, 0, 0.006, 0, opticGroup, Math.PI / 2);
-    addPart(new THREE.CylinderGeometry(0.021, 0.021, 0.006, 12), lensGlass, 0, 0.006, -0.052, opticGroup, Math.PI / 2);
-    addPart(new THREE.SphereGeometry(0.0032, 8, 8), redDotMat, 0, 0.006, -0.015, opticGroup);
-
-    addPart(new THREE.BoxGeometry(0.068, 0.068, 0.29), matteCharcoal, 0, 0.01, -0.345, this.rifleGroup);
-    addPart(new THREE.BoxGeometry(0.078, 0.02, 0.25), polymer, 0, 0.01, -0.345, this.rifleGroup);
-    addPart(new THREE.CylinderGeometry(0.017, 0.019, 0.105, 10), polymer, 0, -0.075, -0.33, this.rifleGroup);
-    addPart(new THREE.CylinderGeometry(0.014, 0.016, 0.31, 12), matteCharcoal, 0, 0.012, -0.61, this.rifleGroup, Math.PI / 2);
-    addPart(new THREE.BoxGeometry(0.024, 0.052, 0.024), gunmetal, 0, 0.044, -0.52, this.rifleGroup);
-    addPart(new THREE.CylinderGeometry(0.02, 0.018, 0.075, 10), gunmetal, 0, 0.012, -0.755, this.rifleGroup, Math.PI / 2);
-    addPart(new THREE.BoxGeometry(0.042, 0.125, 0.052), polymer, 0, -0.105, 0.115, this.rifleGroup, -0.3);
-    addPart(new THREE.CylinderGeometry(0.021, 0.021, 0.25, 10), gunmetal, 0, 0.01, 0.28, this.rifleGroup, Math.PI / 2);
-    addPart(new THREE.BoxGeometry(0.056, 0.068, 0.18), polymer, 0, -0.002, 0.34, this.rifleGroup);
-    addPart(new THREE.BoxGeometry(0.054, 0.135, 0.045), polymer, 0, -0.028, 0.42, this.rifleGroup);
-    this.chargingHandle = addPart(new THREE.BoxGeometry(0.046, 0.014, 0.03), gunmetal, 0, 0.036, 0.155, this.rifleGroup);
-
-    this.magazineGroup.position.set(0, -0.105, -0.085);
+    // Curved Steel Banana Magazine (2-segment iconic curve)
+    this.magazineGroup.position.set(0, -0.088, -0.092);
     this.rifleGroup.add(this.magazineGroup);
-    addPart(new THREE.BoxGeometry(0.036, 0.155, 0.066), matteCharcoal, 0, 0, 0, this.magazineGroup, 0.19);
-    addPart(new THREE.BoxGeometry(0.04, 0.02, 0.07), polymer, 0, -0.075, -0.014, this.magazineGroup, 0.19);
+    addPart(new THREE.BoxGeometry(0.034, 0.105, 0.064), akDarkSteel, 0, 0.018, 0, this.magazineGroup, 0.14);
+    addPart(new THREE.BoxGeometry(0.033, 0.105, 0.062), akSteel, 0, -0.072, -0.024, this.magazineGroup, 0.34);
+    addPart(new THREE.BoxGeometry(0.036, 0.014, 0.066), akDarkSteel, 0, -0.122, -0.041, this.magazineGroup, 0.34);
 
-    this.rifleEjectAnchor.position.set(0.044, 0.018, -0.04);
+    this.rifleEjectAnchor.position.set(0.042, 0.022, -0.05);
     this.rifleGroup.add(this.rifleEjectAnchor);
-    this.rifleMuzzleAnchor.position.set(0, 0.012, -0.8);
+    this.rifleMuzzleAnchor.position.set(0, 0.01, -0.81);
     this.rifleGroup.add(this.rifleMuzzleAnchor);
 
     // ==================== 2. TACTICAL SHOTGUN (M870) ====================
@@ -313,7 +321,7 @@ export class WeaponModel {
     flashGlow.scale.setScalar(0.55);
     this.muzzleFlashGroup.add(flashGlow);
 
-    addPart(new THREE.BoxGeometry(0.032, 0.022, 0.075), polymer, -0.042, 0.024, -0.34, this.rifleGroup);
+    addPart(new THREE.BoxGeometry(0.026, 0.018, 0.065), polymer, -0.036, 0.002, -0.31, this.rifleGroup);
     const laserGeo = new THREE.CylinderGeometry(0.0022, 0.0022, 1, 6);
     laserGeo.rotateX(Math.PI / 2);
     laserGeo.translate(0, 0, -0.5);
@@ -324,7 +332,7 @@ export class WeaponModel {
       depthWrite: false,
     });
     this.irLaserMesh = new THREE.Mesh(laserGeo, laserMat);
-    this.irLaserMesh.position.set(-0.042, 0.024, -0.38);
+    this.irLaserMesh.position.set(-0.036, 0.002, -0.345);
     this.irLaserMesh.scale.set(1, 1, 24);
     this.irLaserMesh.visible = false;
     this.animPivot.add(this.irLaserMesh);
@@ -500,9 +508,17 @@ export class WeaponModel {
     const idleBreath = Math.sin(this.bobTimer) * 0.002 * (1 - 0.65 * this.adsProgress);
     const bobX = Math.cos(this.bobTimer * 0.5) * 0.015 * speedRatio * bobScale;
     const bobY = Math.abs(Math.sin(this.bobTimer)) * -0.018 * speedRatio * bobScale + idleBreath;
-    const sprintCant = move.sprinting && !this.reloading && this.adsProgress < 0.2 ? -0.16 : 0;
+    const slideDipY = move.sliding && this.adsProgress < 0.25 ? -0.024 : 0;
+    const sprintCant =
+      !this.reloading && this.adsProgress < 0.22
+        ? move.sliding
+          ? 0.26
+          : move.sprinting
+            ? -0.18
+            : 0
+        : 0;
 
-    this.swayPivot.position.set(this.swayX + bobX, this.swayY + bobY, 0);
+    this.swayPivot.position.set(this.swayX + bobX, this.swayY + bobY + slideDipY, 0);
     this.swayPivot.rotation.set(
       this.swayY * 1.35,
       this.swayX * 1.55,
@@ -628,11 +644,11 @@ export class WeaponModel {
       this.recoilRoll + reloadRotZ
     );
 
-    this.magazineGroup.position.set(0, -0.105 + magDropY, -0.085);
+    this.magazineGroup.position.set(0, -0.088 + magDropY, -0.092);
     this.magazineGroup.rotation.set(magTiltX, 0, 0);
     this.sniperMagGroup.position.set(0, -0.082 + magDropY * 0.85, -0.1);
     this.pistolMagGroup.position.set(0, -0.09 + magDropY * 0.7, 0.032);
-    this.chargingHandle.position.set(0, 0.036, 0.155 + chargeOffsetZ);
+    this.chargingHandle.position.set(0.042, 0.024, -0.055 + chargeOffsetZ);
 
     return reloadCompleted;
   }

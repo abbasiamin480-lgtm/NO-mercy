@@ -363,24 +363,39 @@ export class ThrowableManager {
         const prevZ = p.position.z;
         p.position.addScaledVector(p.velocity, dt);
 
-        if (p.position.y < 0.09) {
-          p.position.y = 0.09;
-          if (Math.abs(p.velocity.y) > 1.4) {
-            p.velocity.y = Math.abs(p.velocity.y) * 0.42;
-            p.velocity.x *= 0.72;
-            p.velocity.z *= 0.72;
-            this.callbacks.onBounce();
-          } else {
-            p.velocity.y = 0;
-            p.velocity.x *= 0.8;
-            p.velocity.z *= 0.8;
-            if (Math.hypot(p.velocity.x, p.velocity.z) < 0.25) {
+        if (this.collision.meshCollider) {
+          const hit = this.collision.meshCollider.resolveSphereBounce(p.position, p.velocity, 0.11);
+          if (hit) {
+            if (
+              Math.abs(p.velocity.y) < 0.45 &&
+              Math.hypot(p.velocity.x, p.velocity.z) < 0.35
+            ) {
+              p.velocity.set(0, 0, 0);
               p.settled = true;
+            } else {
+              this.callbacks.onBounce();
             }
           }
-        }
+        } else {
+          if (p.position.y < 0.09) {
+            p.position.y = 0.09;
+            if (Math.abs(p.velocity.y) > 1.4) {
+              p.velocity.y = Math.abs(p.velocity.y) * 0.42;
+              p.velocity.x *= 0.72;
+              p.velocity.z *= 0.72;
+              this.callbacks.onBounce();
+            } else {
+              p.velocity.y = 0;
+              p.velocity.x *= 0.8;
+              p.velocity.z *= 0.8;
+              if (Math.hypot(p.velocity.x, p.velocity.z) < 0.25) {
+                p.settled = true;
+              }
+            }
+          }
 
-        this.resolveBoxBounce(p, prevX, prevZ);
+          this.resolveBoxBounce(p, prevX, prevZ);
+        }
 
         p.mesh.position.copy(p.position);
         if (!p.settled) {

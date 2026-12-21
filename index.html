@@ -169,7 +169,7 @@
           <div id="reload-bar-fill" class="loadout-reload-fill"></div>
         </div>
         <div class="loadout-weapons">
-          <button id="slot-primary" class="loadout-weapon-btn active" type="button">M4A1</button>
+          <button id="slot-primary" class="loadout-weapon-btn active" type="button">AK-47</button>
           <button id="slot-pistol" class="loadout-weapon-btn" type="button">P226</button>
         </div>
         <div class="loadout-ammo">
@@ -225,13 +225,23 @@
           <span id="tb-interact-label" class="tb-interact-label">INTERACT</span>
         </button>
 
-        <!-- Right Side: Circular ADS + Fire (Scoped/ADS + Fire on hold, clean exit on release) -->
+        <!-- Right Side: Circular ADS + Fire (Aim settles before fire; Sniper release-to-fire) -->
         <button id="tb-ads-fire" class="tb-btn tb-ads-fire" type="button" aria-label="Aim and Fire">
           <svg viewBox="0 0 24 24" aria-hidden="true">
             <circle cx="12" cy="12" r="8.5" fill="none" stroke="currentColor" stroke-width="1.7" />
             <circle cx="12" cy="12" r="4" fill="none" stroke="currentColor" stroke-width="1.5" />
             <path d="M12 1.5v4.5m0 12v4.5M1.5 12H6m12 0h4.5" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" />
             <circle cx="12" cy="12" r="1.4" fill="currentColor" />
+          </svg>
+          <span id="tb-ads-fire-hint" class="tb-ads-fire-hint hidden">RELEASE</span>
+        </button>
+
+        <!-- Right Side: Circular Standalone ADS Toggle (Aim / Scope without firing) -->
+        <button id="tb-ads-only" class="tb-btn tb-ads-only" type="button" aria-label="Aim Down Sights">
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M12 3.5v3.5m0 10v3.5M3.5 12H7m10 0h3.5" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" />
+            <circle cx="12" cy="12" r="5.5" fill="none" stroke="currentColor" stroke-width="1.7" />
+            <circle cx="12" cy="12" r="1.5" fill="currentColor" />
           </svg>
         </button>
 
@@ -304,6 +314,26 @@
       <canvas id="menu-embers-canvas" class="menu-embers-canvas" aria-hidden="true"></canvas>
       <div class="menu-vignette"></div>
       <div class="menu-scanlines"></div>
+
+      <!-- Compact Top-Right Utility Icons (Settings + Credits) -->
+      <header class="home-top-bar">
+        <div class="home-top-brand">SECTOR OPS // OFFLINE READY</div>
+        <div class="home-top-actions">
+          <button id="settings-btn" class="btn-compact btn-compact-icon" type="button" aria-label="Settings">
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M12 15.5a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7Zm7.4-2.5a7.5 7.5 0 0 0 .1-2l2-1.5-2-3.4-2.4.8a7.4 7.4 0 0 0-1.7-1l-.4-2.5H9l-.4 2.5a7.4 7.4 0 0 0-1.7 1l-2.4-.8-2 3.4 2 1.5a7.5 7.5 0 0 0 .1 2l-2 1.5 2 3.4 2.4-.8a7.4 7.4 0 0 0 1.7 1L9 21h6l.4-2.5a7.4 7.4 0 0 0 1.7-1l2.4.8 2-3.4-2.1-1.5Z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" />
+            </svg>
+            <span>SETTINGS</span>
+          </button>
+          <button id="credits-btn" class="btn-compact btn-compact-icon" type="button" aria-label="Credits">
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="1.8" />
+              <path d="M12 11v5m0-8h.01" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" />
+            </svg>
+            <span>CREDITS</span>
+          </button>
+        </div>
+      </header>
 
       <!-- Spacious Centered Hero: Live Cinematic Logo + Tagline + Bold START CTA -->
       <main class="home-hero">
@@ -436,126 +466,217 @@
 
       <!-- Slim Bottom Utility Bar -->
       <footer class="home-bottom-bar">
-        <div class="home-bottom-actions">
-          <button id="settings-btn" class="btn-compact" type="button">
-            <svg viewBox="0 0 24 24" aria-hidden="true">
-              <path d="M12 15.5a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7Zm7.4-2.5a7.5 7.5 0 0 0 .1-2l2-1.5-2-3.4-2.4.8a7.4 7.4 0 0 0-1.7-1l-.4-2.5H9l-.4 2.5a7.4 7.4 0 0 0-1.7 1l-2.4-.8-2 3.4 2 1.5a7.5 7.5 0 0 0 .1 2l-2 1.5 2 3.4 2.4-.8a7.4 7.4 0 0 0 1.7 1L9 21h6l.4-2.5a7.4 7.4 0 0 0 1.7-1l2.4.8 2-3.4-2.1-1.5Z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" />
-            </svg>
-            <span>SETTINGS</span>
-          </button>
-          <button id="credits-btn" class="btn-compact" type="button">
-            <svg viewBox="0 0 24 24" aria-hidden="true">
-              <circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="1.8" />
-              <path d="M12 11v5m0-8h.01" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" />
-            </svg>
-            <span>CREDITS</span>
-          </button>
-        </div>
-
         <div class="home-bottom-meta">
           <span class="home-motto-desktop">MISSION FIRST. MERCY NEVER.</span>
+        </div>
+        <div class="home-bottom-meta">
           <span class="home-version">v1.0.0</span>
         </div>
       </footer>
     </div>
 
-    <!-- Deploy / Match Setup & Pre-Match Waiting Modal (over home.png + crimson embers) -->
-    <div id="play-modal" class="modal-backdrop play-modal-backdrop hidden" role="dialog" aria-modal="true">
-      <div class="modal-card play-modal-card">
-        <div class="modal-header">
-          <div>
-            <div class="play-modal-eyebrow">OPERATION BRIEFING</div>
-            <h2>SELECT DEPLOYMENT</h2>
+    <!-- Step-by-Step Deployment Wizard Overlay (over home.png, zero backdrop-filter, instant transitions) -->
+    <div id="play-modal" class="modal-backdrop play-modal-backdrop wiz-backdrop hidden" role="dialog" aria-modal="true">
+      <div class="modal-card play-modal-card wiz-card">
+        <div class="modal-header wiz-header">
+          <button id="wizard-back-btn" class="wiz-back-btn" type="button" aria-label="Back">
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M15 6l-6 6 6 6" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" />
+            </svg>
+            <span>BACK</span>
+          </button>
+          <div class="wiz-title-wrap">
+            <div id="wizard-breadcrumb" class="play-modal-eyebrow wiz-breadcrumb">DEPLOY</div>
+            <h2 id="wizard-heading" class="wiz-heading">SELECT CONNECTION</h2>
           </div>
           <button id="play-modal-close-btn" class="modal-close" type="button" aria-label="Close">&times;</button>
         </div>
 
-        <div class="modal-body play-modal-scroll">
-          <!-- Top-Level Mode Tabs: MULTIPLAYER / BATTLE ROYALE / LAN PARTY -->
-          <div class="top-tabs three-tabs">
-            <button id="tab-mp-btn" class="top-tab active" type="button">MULTIPLAYER</button>
-            <button id="tab-br-btn" class="top-tab" type="button">BATTLE ROYALE</button>
-            <button id="tab-lan-btn" class="top-tab" type="button">LAN PARTY</button>
+        <div class="modal-body wiz-body">
+          <!-- STEP: ROOT (SOLO vs LAN PARTY) -->
+          <div id="wiz-step-root" class="wiz-step">
+            <div class="wiz-card-grid two-col">
+              <button id="wiz-pick-solo" class="wiz-choice-card" type="button">
+                <span class="wiz-card-badge">OFFLINE BOTS</span>
+                <strong class="wiz-card-title">SOLO</strong>
+                <span class="wiz-card-desc">Play tactical modes or 16-player Battle Royale against smart AI bots. Zero internet required.</span>
+                <span class="wiz-card-cta">SELECT &#187;</span>
+              </button>
+              <button id="wiz-pick-lan" class="wiz-choice-card wiz-card-accent" type="button">
+                <span class="wiz-card-badge">LOCAL WI-FI / HOTSPOT</span>
+                <strong class="wiz-card-title">LAN PARTY</strong>
+                <span class="wiz-card-desc">Host a room on your phone hotspot or join friends on the same local Wi-Fi network.</span>
+                <span class="wiz-card-cta">SELECT &#187;</span>
+              </button>
+            </div>
           </div>
 
-          <div class="setup-panel play-setup-panel">
-            <!-- Multiplayer Sub-Modes -->
-            <div id="mp-mode-row" class="setup-row">
-              <span class="setup-label">MODE</span>
-              <div class="setup-pills three-col">
-                <button id="mode-teambattle-btn" class="setup-pill active" type="button">TEAM BATTLE</button>
-                <button id="mode-sd-btn" class="setup-pill" type="button">SEARCH &amp; DESTROY</button>
-                <button id="mode-survival-btn" class="setup-pill" type="button">SURVIVAL</button>
-              </div>
+          <!-- STEP: CATEGORY (MULTIPLAYER vs BATTLE ROYALE) -->
+          <div id="wiz-step-category" class="wiz-step hidden">
+            <div class="wiz-card-grid two-col">
+              <button id="wiz-pick-mp" class="wiz-choice-card" type="button">
+                <span id="wiz-mp-badge" class="wiz-card-badge">TACTICAL ARENA</span>
+                <strong class="wiz-card-title">MULTIPLAYER</strong>
+                <span id="wiz-mp-desc" class="wiz-card-desc">Team Battle (First to 40), Search &amp; Destroy (C4), or Wave Survival.</span>
+                <span class="wiz-card-cta">SELECT &#187;</span>
+              </button>
+              <button id="wiz-pick-br" class="wiz-choice-card wiz-card-accent" type="button">
+                <span class="wiz-card-badge">16 COMBATANTS</span>
+                <strong class="wiz-card-title">BATTLE ROYALE</strong>
+                <span class="wiz-card-desc">Helicopter drop, parachute landing, weapon looting, airdrops &amp; shrinking Red Zone.</span>
+                <span class="wiz-card-cta">SELECT &#187;</span>
+              </button>
             </div>
+          </div>
 
-            <div id="mp-map-row" class="setup-row">
-              <span class="setup-label">MAP</span>
-              <div class="setup-pills">
-                <button id="map-ruined-btn" class="setup-pill" type="button">RUINED CITY</button>
-                <button id="map-d2-btn" class="setup-pill active" type="button">SECTOR D2</button>
-              </div>
-            </div>
-
-            <div id="mp-weather-row" class="setup-row">
-              <span class="setup-label">TIME / FX</span>
-              <div class="setup-pills">
-                <button id="weather-day-btn" class="setup-pill" type="button">DAY</button>
-                <button id="weather-night-btn" class="setup-pill active" type="button">NIGHT</button>
-              </div>
-            </div>
-
-            <div id="mp-difficulty-row" class="setup-row">
-              <span class="setup-label">DIFFICULTY</span>
-              <div class="setup-pills three-col">
-                <button id="diff-easy-btn" class="setup-pill" type="button">EASY</button>
-                <button id="diff-normal-btn" class="setup-pill active" type="button">NORMAL</button>
-                <button id="diff-hard-btn" class="setup-pill" type="button">HARD</button>
-              </div>
-            </div>
-
-            <div id="squad-sub-row" class="setup-row hidden">
-              <span class="setup-label">SQUAD</span>
-              <div class="setup-pills">
-                <button id="surv-squad-btn" class="setup-pill active" type="button">SQUAD</button>
-                <button id="surv-solo-btn" class="setup-pill" type="button">SOLO</button>
-              </div>
-            </div>
-
-            <div id="mp-team-row" class="setup-row">
-              <span class="setup-label">TEAM</span>
-              <div class="setup-pills">
-                <button id="team-red-btn" class="setup-pill team-red" type="button">RED</button>
-                <button id="team-green-btn" class="setup-pill team-green active" type="button">GREEN</button>
-              </div>
-            </div>
-
-            <!-- LAN PARTY PANEL (Offline Local Wi-Fi / Hotspot) -->
-            <div id="lan-panel" class="lan-panel hidden">
-              <div id="lan-connect-view" class="lan-connect-view">
-                <div class="setup-row">
-                  <label class="setup-label" for="lan-name-input">CALLSIGN</label>
-                  <input
-                    id="lan-name-input"
-                    class="lan-input"
-                    type="text"
-                    maxlength="14"
-                    value="OPERATOR"
-                    placeholder="YOUR NAME"
-                    autocomplete="off"
-                  />
+          <!-- STEP: SOLO -> MULTIPLAYER -> STEP 1 OF 2 (Mode + Map & Time) -->
+          <div id="wiz-step-solo-mp-1" class="wiz-step hidden">
+            <div class="setup-panel play-setup-panel wiz-panel">
+              <div class="setup-row">
+                <span class="setup-label">MODE</span>
+                <div class="setup-pills three-col">
+                  <button id="mode-teambattle-btn" class="setup-pill active" type="button">TEAM BATTLE</button>
+                  <button id="mode-sd-btn" class="setup-pill" type="button">SEARCH &amp; DESTROY</button>
+                  <button id="mode-survival-btn" class="setup-pill" type="button">SURVIVAL</button>
                 </div>
-
-                <div class="lan-action-split">
-                  <button id="lan-host-room-btn" class="btn-play lan-host-room-btn" type="button">
-                    HOST ROOM
-                    <span class="lan-btn-sub">ANDROID HOTSPOT / WI-FI</span>
-                  </button>
+              </div>
+              <div class="setup-row">
+                <span class="setup-label">MAP</span>
+                <div class="setup-pills">
+                  <button id="map-d2-btn" class="setup-pill active" type="button">SECTOR D2</button>
+                  <button id="map-ruined-btn" class="setup-pill" type="button">RUINED CITY</button>
                 </div>
+              </div>
+              <div class="setup-row">
+                <span class="setup-label">TIME / FX</span>
+                <div class="setup-pills">
+                  <button id="weather-day-btn" class="setup-pill" type="button">DUST DAY</button>
+                  <button id="weather-night-btn" class="setup-pill active" type="button">NIGHT SANDSTORM</button>
+                </div>
+              </div>
+              <div id="wiz-mp1-hint" class="lan-note">TEAM BATTLE 5V5 · FIRST TO 40 KILLS</div>
+            </div>
+          </div>
 
-                <div class="lan-or-divider"><span>OR JOIN A FRIEND</span></div>
+          <!-- STEP: SOLO -> MULTIPLAYER -> STEP 2 OF 2 (Difficulty + Team + Loadout) -->
+          <div id="wiz-step-solo-mp-2" class="wiz-step hidden">
+            <div class="setup-panel play-setup-panel wiz-panel">
+              <div class="setup-row">
+                <span class="setup-label">DIFFICULTY</span>
+                <div class="setup-pills three-col">
+                  <button id="diff-easy-btn" class="setup-pill" type="button">EASY</button>
+                  <button id="diff-normal-btn" class="setup-pill active" type="button">NORMAL</button>
+                  <button id="diff-hard-btn" class="setup-pill" type="button">HARD</button>
+                </div>
+              </div>
+              <div id="mp-squad-sub-row" class="setup-row hidden">
+                <span class="setup-label">SQUAD</span>
+                <div class="setup-pills">
+                  <button id="mp-surv-squad-btn" class="setup-pill active" type="button">SQUAD (3)</button>
+                  <button id="mp-surv-solo-btn" class="setup-pill" type="button">SOLO</button>
+                </div>
+              </div>
+              <div class="setup-row">
+                <span class="setup-label">TEAM</span>
+                <div class="setup-pills">
+                  <button id="team-red-btn" class="setup-pill team-red" type="button">RED</button>
+                  <button id="team-green-btn" class="setup-pill team-green active" type="button">GREEN</button>
+                </div>
+              </div>
+              <div class="setup-row setup-loadout-row">
+                <span class="setup-label">LOADOUT</span>
+                <div class="setup-pills three-col">
+                  <button id="menu-loadout-1" class="setup-pill active" type="button">[1] ASSAULT</button>
+                  <button id="menu-loadout-2" class="setup-pill" type="button">[2] SNIPER</button>
+                  <button id="menu-loadout-3" class="setup-pill" type="button">[3] CQB</button>
+                </div>
+              </div>
+              <div id="menu-loadout-desc" class="loadout-desc">
+                AK-47 RIFLE · P226 PISTOL · 1 FRAG · 1 GROUND FLARE
+              </div>
+            </div>
+          </div>
 
-                <div class="setup-row">
+          <!-- STEP: SOLO -> BATTLE ROYALE -> STEP 1 OF 2 (Map & Time) -->
+          <div id="wiz-step-solo-br-1" class="wiz-step hidden">
+            <div class="setup-panel play-setup-panel wiz-panel">
+              <div class="setup-row">
+                <span class="setup-label">MAP</span>
+                <div class="setup-pills">
+                  <button id="br-map-d2-btn" class="setup-pill active" type="button">SECTOR D2</button>
+                  <button id="br-map-ruined-btn" class="setup-pill" type="button">RUINED CITY</button>
+                </div>
+              </div>
+              <div class="setup-row">
+                <span class="setup-label">TIME / FX</span>
+                <div class="setup-pills">
+                  <button id="br-weather-day-btn" class="setup-pill" type="button">DUST DAY</button>
+                  <button id="br-weather-night-btn" class="setup-pill active" type="button">NIGHT SANDSTORM</button>
+                </div>
+              </div>
+              <div class="lan-note">16 COMBATANTS · 20S WARM-UP · HELICOPTER PARACHUTE DROP</div>
+            </div>
+          </div>
+
+          <!-- STEP: SOLO -> BATTLE ROYALE -> STEP 2 OF 2 (Squad Mode + Team + Compact Difficulty) -->
+          <div id="wiz-step-solo-br-2" class="wiz-step hidden">
+            <div class="setup-panel play-setup-panel wiz-panel">
+              <div class="setup-row">
+                <span class="setup-label">SQUAD MODE</span>
+                <div class="setup-pills">
+                  <button id="br-solo-btn" class="setup-pill" type="button">SOLO</button>
+                  <button id="br-squad-btn" class="setup-pill active" type="button">SQUAD (4)</button>
+                </div>
+              </div>
+              <div class="setup-row">
+                <span class="setup-label">TEAM</span>
+                <div class="setup-pills">
+                  <button id="br-team-red-btn" class="setup-pill team-red" type="button">RED</button>
+                  <button id="br-team-green-btn" class="setup-pill team-green active" type="button">GREEN</button>
+                </div>
+              </div>
+              <div class="setup-row">
+                <span class="setup-label">DIFFICULTY</span>
+                <div class="setup-pills three-col">
+                  <button id="br-diff-easy-btn" class="setup-pill" type="button">EASY</button>
+                  <button id="br-diff-normal-btn" class="setup-pill active" type="button">NORMAL</button>
+                  <button id="br-diff-hard-btn" class="setup-pill" type="button">HARD</button>
+                </div>
+              </div>
+              <div class="loadout-desc">
+                DROP WITH P226 PISTOL · SCAVENGE RIFLES, ARMOR &amp; AIRDROPS
+              </div>
+            </div>
+          </div>
+
+          <!-- STEP: LAN PARTY -> HOST OR JOIN -->
+          <div id="wiz-step-lan-connect" class="wiz-step hidden">
+            <div class="setup-panel play-setup-panel wiz-lan-name-bar">
+              <div class="setup-row wiz-compact-row">
+                <label class="setup-label" for="lan-name-input">PLAYER NAME</label>
+                <input
+                  id="lan-name-input"
+                  class="lan-input"
+                  type="text"
+                  maxlength="14"
+                  value="OPERATOR"
+                  placeholder="YOUR NAME"
+                  autocomplete="off"
+                />
+              </div>
+            </div>
+            <div class="wiz-lan-connect-grid">
+              <div class="setup-panel play-setup-panel wiz-lan-box">
+                <div class="wiz-box-title">HOST A ROOM</div>
+                <button id="lan-host-room-btn" class="btn-play lan-host-room-btn" type="button">
+                  HOST ROOM
+                  <span class="lan-btn-sub">ANDROID HOTSPOT / WI-FI</span>
+                </button>
+              </div>
+
+              <div class="setup-panel play-setup-panel wiz-lan-box">
+                <div class="wiz-box-title">JOIN A FRIEND</div>
+                <div class="setup-row wiz-compact-row">
                   <label class="setup-label" for="lan-host-input">HOST IP:PORT</label>
                   <input
                     id="lan-host-input"
@@ -566,100 +687,110 @@
                     autocomplete="off"
                   />
                 </div>
-                <div id="lan-conn-msg" class="lan-conn-msg hidden"></div>
                 <button id="lan-connect-btn" class="btn-secondary lan-connect-btn" type="button">
                   JOIN ROOM
                 </button>
               </div>
-
-              <div id="lan-lobby-view" class="lan-lobby-view hidden">
-                <div id="lan-host-ip-banner" class="lan-host-ip-banner hidden">
-                  <div class="lan-ip-meta">
-                    <span class="lan-ip-tag">HOST ROOM ACTIVE · SHARE IP WITH FRIENDS</span>
-                    <strong id="lan-hosted-ip-text" class="lan-hosted-ip-text">192.168.43.1:8080</strong>
-                    <span id="lan-extra-ips-text" class="lan-extra-ips"></span>
-                  </div>
-                  <button id="lan-copy-ip-btn" class="lan-copy-btn" type="button">COPY</button>
-                </div>
-
-                <div class="lan-lobby-top">
-                  <span id="lan-role-badge" class="lan-role-badge">HOST // CONNECTED</span>
-                  <span id="lan-balance-badge" class="lan-balance-badge">RED 0 · GREEN 1</span>
-                  <button id="lan-disconnect-btn" class="lan-disconnect-btn" type="button">LEAVE</button>
-                </div>
-
-                <div id="lan-player-list" class="lan-player-list"></div>
-
-                <div id="lan-host-controls" class="lan-host-controls">
-                  <div class="setup-row">
-                    <span class="setup-label">MODE</span>
-                    <div class="setup-pills">
-                      <button id="lan-mode-tb" class="setup-pill active" type="button">TEAM BATTLE</button>
-                      <button id="lan-mode-sd" class="setup-pill" type="button">SEARCH &amp; DESTROY</button>
-                    </div>
-                  </div>
-                  <div class="setup-row">
-                    <span class="setup-label">MAP</span>
-                    <div class="setup-pills">
-                      <button id="lan-map-ruined" class="setup-pill" type="button">RUINED CITY</button>
-                      <button id="lan-map-d2" class="setup-pill active" type="button">SECTOR D2</button>
-                    </div>
-                  </div>
-                  <div class="setup-row">
-                    <span class="setup-label">TIME / FX</span>
-                    <div class="setup-pills">
-                      <button id="lan-weather-day" class="setup-pill" type="button">DAY</button>
-                      <button id="lan-weather-night" class="setup-pill active" type="button">NIGHT</button>
-                    </div>
-                  </div>
-                  <div class="setting-row setting-toggle-row lan-bot-row">
-                    <label for="lan-fill-bots-toggle">FILL EMPTY SLOTS WITH BOTS</label>
-                    <input id="lan-fill-bots-toggle" class="tactical-toggle" type="checkbox" checked />
-                  </div>
-                </div>
-
-                <div id="lan-client-wait-msg" class="lan-client-wait hidden">
-                  WAITING FOR HOST TO START MATCH...
-                </div>
-
-                <button id="lan-start-btn" class="btn-play lan-start-btn" type="button">
-                  START LAN MATCH
-                </button>
-              </div>
             </div>
-
-            <div id="mp-loadout-row" class="setup-row setup-loadout-row">
-              <span class="setup-label">LOADOUT</span>
-              <div class="setup-pills three-col">
-                <button id="menu-loadout-1" class="setup-pill active" type="button">[1] ASSAULT</button>
-                <button id="menu-loadout-2" class="setup-pill" type="button">[2] SNIPER</button>
-                <button id="menu-loadout-3" class="setup-pill" type="button">[3] CQB</button>
-              </div>
-            </div>
-
-            <div id="menu-loadout-desc" class="loadout-desc">
-              M4A1 RIFLE · P226 PISTOL · 1 FRAG · 1 GROUND FLARE
-            </div>
-            <div id="lan-status-note" class="lan-note">
-              BOT MATCH + LOCAL LAN READY · NO INTERNET REQUIRED
-            </div>
+            <div id="lan-conn-msg" class="lan-conn-msg hidden"></div>
           </div>
 
-          <div class="controls-strip modal-controls-strip">
-            <span><kbd>WASD</kbd> MOVE</span>
-            <span><kbd>SHIFT</kbd> SPRINT</span>
-            <span><kbd>1</kbd>/<kbd>2</kbd> WEAPON</span>
-            <span><kbd>G</kbd> FRAG</span>
-            <span><kbd>Q</kbd> GEAR</span>
-            <span><kbd>E</kbd> ACTION</span>
-            <span><kbd>RMB</kbd> ADS</span>
-            <span><kbd>N</kbd> NVG</span>
-            <span><kbd>M</kbd> MUSIC</span>
+          <!-- STEP: LAN PARTY -> LOBBY -->
+          <div id="wiz-step-lan-lobby" class="wiz-step hidden">
+            <div id="lan-host-ip-banner" class="lan-host-ip-banner hidden">
+              <div class="lan-ip-meta">
+                <span class="lan-ip-tag">HOST ROOM ACTIVE · SHARE IP WITH FRIENDS</span>
+                <strong id="lan-hosted-ip-text" class="lan-hosted-ip-text">192.168.43.1:8080</strong>
+                <span id="lan-extra-ips-text" class="lan-extra-ips"></span>
+              </div>
+              <button id="lan-copy-ip-btn" class="lan-copy-btn" type="button">COPY</button>
+            </div>
+
+            <div class="lan-lobby-top">
+              <span id="lan-role-badge" class="lan-role-badge">HOST // CONNECTED</span>
+              <span id="lan-balance-badge" class="lan-balance-badge">RED 0 · GREEN 1</span>
+              <button id="lan-disconnect-btn" class="lan-disconnect-btn" type="button">LEAVE</button>
+            </div>
+
+            <div id="lan-player-list" class="lan-player-list"></div>
+
+            <div class="wiz-lobby-cols">
+              <!-- Left Column: Host Match Config (Read-only for Join Clients) -->
+              <div id="lan-host-controls" class="setup-panel play-setup-panel wiz-lobby-panel">
+                <div class="wiz-subhead">
+                  <span>MATCH SETTINGS</span>
+                  <span id="lan-config-owner-tag" class="wiz-owner-tag">HOST CONTROL</span>
+                </div>
+                <div id="lan-mode-row" class="setup-row wiz-compact-row">
+                  <span class="setup-label">MODE</span>
+                  <div class="setup-pills">
+                    <button id="lan-mode-tb" class="setup-pill active" type="button">TEAM BATTLE</button>
+                    <button id="lan-mode-sd" class="setup-pill" type="button">S &amp; D</button>
+                  </div>
+                </div>
+                <div class="setup-row wiz-compact-row">
+                  <span class="setup-label">MAP</span>
+                  <div class="setup-pills">
+                    <button id="lan-map-d2" class="setup-pill active" type="button">SECTOR D2</button>
+                    <button id="lan-map-ruined" class="setup-pill" type="button">RUINED CITY</button>
+                  </div>
+                </div>
+                <div class="setup-row wiz-compact-row">
+                  <span class="setup-label">TIME</span>
+                  <div class="setup-pills">
+                    <button id="lan-weather-day" class="setup-pill" type="button">DUST DAY</button>
+                    <button id="lan-weather-night" class="setup-pill active" type="button">NIGHT</button>
+                  </div>
+                </div>
+                <div class="setting-row setting-toggle-row lan-bot-row">
+                  <label for="lan-fill-bots-toggle">FILL EMPTY SLOTS WITH BOTS</label>
+                  <input id="lan-fill-bots-toggle" class="tactical-toggle" type="checkbox" checked />
+                </div>
+              </div>
+
+              <!-- Right Column: Player Personal Choices (Team, Loadout/Squad, Name) -->
+              <div class="setup-panel play-setup-panel wiz-lobby-panel">
+                <div class="wiz-subhead">
+                  <span>YOUR DEPLOYMENT</span>
+                  <span id="lan-local-callsign-badge" class="wiz-owner-tag">OPERATOR</span>
+                </div>
+                <div class="setup-row wiz-compact-row">
+                  <span class="setup-label">TEAM</span>
+                  <div class="setup-pills">
+                    <button id="lan-team-red-btn" class="setup-pill team-red" type="button">RED</button>
+                    <button id="lan-team-green-btn" class="setup-pill team-green active" type="button">GREEN</button>
+                  </div>
+                </div>
+                <div id="lan-player-loadout-row" class="setup-row wiz-compact-row">
+                  <span class="setup-label">LOADOUT</span>
+                  <div class="setup-pills three-col">
+                    <button id="lan-loadout-1" class="setup-pill active" type="button">[1] AK</button>
+                    <button id="lan-loadout-2" class="setup-pill" type="button">[2] AWP</button>
+                    <button id="lan-loadout-3" class="setup-pill" type="button">[3] CQB</button>
+                  </div>
+                </div>
+                <div id="lan-player-squad-row" class="setup-row wiz-compact-row hidden">
+                  <span class="setup-label">SQUAD</span>
+                  <div class="setup-pills">
+                    <button id="lan-br-solo-btn" class="setup-pill" type="button">SOLO</button>
+                    <button id="lan-br-squad-btn" class="setup-pill active" type="button">SQUAD (4)</button>
+                  </div>
+                </div>
+                <div id="lan-player-choice-desc" class="loadout-desc">
+                  AK-47 RIFLE · P226 PISTOL · 1 FRAG
+                </div>
+              </div>
+            </div>
+
+            <div id="lan-client-wait-msg" class="lan-client-wait hidden">
+              WAITING FOR HOST TO START MATCH...
+            </div>
           </div>
         </div>
 
-        <div class="modal-footer play-modal-footer">
-          <button id="play-btn" class="btn-play modal-deploy-btn" type="button">DEPLOY TO SECTOR</button>
+        <div id="play-modal-footer" class="modal-footer play-modal-footer hidden">
+          <button id="play-btn" class="btn-play modal-deploy-btn" type="button">NEXT</button>
+          <button id="lan-start-btn" class="btn-play modal-deploy-btn hidden" type="button">PLAY</button>
         </div>
       </div>
     </div>
@@ -700,7 +831,7 @@
         <div class="respawn-loadout-grid">
           <button id="respawn-loadout-1" class="respawn-loadout-btn active" type="button">
             <strong>[1] ASSAULT</strong>
-            <span>M4A1 · P226 · FRAG · FLARE</span>
+            <span>AK-47 · P226 · FRAG · FLARE</span>
           </button>
           <button id="respawn-loadout-2" class="respawn-loadout-btn" type="button">
             <strong>[2] SNIPER</strong>

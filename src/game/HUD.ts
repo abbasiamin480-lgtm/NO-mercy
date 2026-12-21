@@ -61,6 +61,27 @@ export interface KillFeedItem {
 
 const SETTINGS_STORAGE_KEY = 'no_mercy_settings_v1';
 const BEST_WAVE_STORAGE_KEY = 'no_mercy_best_wave_v1';
+const MATCH_PREFS_STORAGE_KEY = 'no_mercy_match_prefs_v1';
+
+type WizardStep =
+  | 'root'
+  | 'category'
+  | 'solo_mp_1'
+  | 'solo_mp_2'
+  | 'solo_br_1'
+  | 'solo_br_2'
+  | 'lan_connect'
+  | 'lan_lobby';
+
+interface SavedMatchPrefs {
+  mpSubMode: 'team_battle' | 'search_destroy' | 'survival';
+  mapId: MapId;
+  weather: WeatherMode;
+  difficulty: DifficultyLevel;
+  playerTeam: TeamColor;
+  loadoutId: LoadoutId;
+  survivalType: SurvivalType;
+}
 
 export class HUD {
   private readonly hudEl: HTMLElement;
@@ -77,23 +98,51 @@ export class HUD {
   private readonly playModalEl: HTMLElement;
   private readonly playModalFooterEl: HTMLElement;
 
-  // Pre-match setup UI
-  private readonly tabMpBtn: HTMLElement;
-  private readonly tabBrBtn: HTMLElement;
-  private readonly tabLanBtn: HTMLElement;
-  private readonly mpModeRow: HTMLElement;
-  private readonly mpMapRow: HTMLElement;
-  private readonly mpWeatherRow: HTMLElement;
-  private readonly mpDifficultyRow: HTMLElement;
+  // Pre-match Deployment Wizard UI
+  private readonly wizardBackBtn: HTMLElement;
+  private readonly wizardBreadcrumbEl: HTMLElement;
+  private readonly wizardHeadingEl: HTMLElement;
+  private readonly wizSteps: Record<WizardStep, HTMLElement>;
+  private readonly wizPickMpBtn: HTMLElement;
+  private readonly wizPickBrBtn: HTMLElement;
+  private readonly wizMpBadgeEl: HTMLElement;
+  private readonly wizMpDescEl: HTMLElement;
+
+  // Solo -> Multiplayer
+  private readonly modeTeamBattleBtn: HTMLElement;
+  private readonly modeSdBtn: HTMLElement;
+  private readonly modeSurvivalBtn: HTMLElement;
+  private readonly mapRuinedBtn: HTMLElement;
+  private readonly mapD2Btn: HTMLElement;
+  private readonly weatherDayBtn: HTMLElement;
+  private readonly weatherNightBtn: HTMLElement;
+  private readonly wizMp1HintEl: HTMLElement;
   private readonly diffEasyBtn: HTMLElement;
   private readonly diffNormalBtn: HTMLElement;
   private readonly diffHardBtn: HTMLElement;
-  private readonly mpLoadoutRow: HTMLElement;
+  private readonly mpSquadSubRow: HTMLElement;
+  private readonly mpSurvSquadBtn: HTMLElement;
+  private readonly mpSurvSoloBtn: HTMLElement;
+  private readonly teamRedBtn: HTMLElement;
+  private readonly teamGreenBtn: HTMLElement;
+  private readonly menuLoadoutBtns: HTMLElement[];
+  private readonly menuLoadoutDesc: HTMLElement;
+
+  // Solo -> Battle Royale
+  private readonly brMapD2Btn: HTMLElement;
+  private readonly brMapRuinedBtn: HTMLElement;
+  private readonly brWeatherDayBtn: HTMLElement;
+  private readonly brWeatherNightBtn: HTMLElement;
+  private readonly brSoloBtn: HTMLElement;
+  private readonly brSquadBtn: HTMLElement;
+  private readonly brTeamRedBtn: HTMLElement;
+  private readonly brTeamGreenBtn: HTMLElement;
+  private readonly brDiffEasyBtn: HTMLElement;
+  private readonly brDiffNormalBtn: HTMLElement;
+  private readonly brDiffHardBtn: HTMLElement;
+
+  // LAN Party
   private readonly playBtnEl: HTMLElement;
-  private readonly lanNoteEl: HTMLElement;
-  private readonly lanPanelEl: HTMLElement;
-  private readonly lanConnectViewEl: HTMLElement;
-  private readonly lanLobbyViewEl: HTMLElement;
   private readonly lanHostInput: HTMLInputElement;
   private readonly lanNameInput: HTMLInputElement;
   private readonly lanConnMsgEl: HTMLElement;
@@ -108,6 +157,8 @@ export class HUD {
   private readonly lanBalanceBadgeEl: HTMLElement;
   private readonly lanPlayerListEl: HTMLElement;
   private readonly lanHostControlsEl: HTMLElement;
+  private readonly lanConfigOwnerTagEl: HTMLElement;
+  private readonly lanModeRow: HTMLElement;
   private readonly lanClientWaitMsgEl: HTMLElement;
   private readonly lanModeTbBtn: HTMLElement;
   private readonly lanModeSdBtn: HTMLElement;
@@ -116,26 +167,26 @@ export class HUD {
   private readonly lanWeatherDayBtn: HTMLElement;
   private readonly lanWeatherNightBtn: HTMLElement;
   private readonly lanFillBotsToggle: HTMLInputElement;
+  private readonly lanTeamRedBtn: HTMLElement;
+  private readonly lanTeamGreenBtn: HTMLElement;
+  private readonly lanLoadoutBtns: HTMLElement[];
+  private readonly lanPlayerLoadoutRow: HTMLElement;
+  private readonly lanPlayerSquadRow: HTMLElement;
+  private readonly lanBrSoloBtn: HTMLElement;
+  private readonly lanBrSquadBtn: HTMLElement;
+  private readonly lanLocalCallsignBadgeEl: HTMLElement;
+  private readonly lanPlayerChoiceDescEl: HTMLElement;
   private readonly lanStartBtn: HTMLElement;
-  private lanTabSelected = false;
+
+  private wizardStep: WizardStep = 'root';
+  private wizardBranch: 'solo' | 'lan' = 'solo';
+  private wizardCategory: TopCategory = 'multiplayer';
+  private mpSubMode: 'team_battle' | 'search_destroy' | 'survival' = 'team_battle';
   private lanConnected = false;
-  private readonly mapRuinedBtn: HTMLElement;
-  private readonly mapD2Btn: HTMLElement;
-  private readonly weatherDayBtn: HTMLElement;
-  private readonly weatherNightBtn: HTMLElement;
+  private lanLobbyMode: 'team_battle' | 'search_destroy' | 'battle_royale' = 'team_battle';
   private readonly minimapLabelEl: HTMLElement;
   private readonly killFeedEl: HTMLElement;
   private readonly killFeedEntries: { el: HTMLElement; age: number }[] = [];
-  private readonly modeTeamBattleBtn: HTMLElement;
-  private readonly modeSdBtn: HTMLElement;
-  private readonly modeSurvivalBtn: HTMLElement;
-  private readonly survivalSubRow: HTMLElement;
-  private readonly survSquadBtn: HTMLElement;
-  private readonly survSoloBtn: HTMLElement;
-  private readonly teamRedBtn: HTMLElement;
-  private readonly teamGreenBtn: HTMLElement;
-  private readonly menuLoadoutBtns: HTMLElement[];
-  private readonly menuLoadoutDesc: HTMLElement;
 
   // Respawn UI
   private readonly respawnCountdownEl: HTMLElement;
@@ -177,6 +228,10 @@ export class HUD {
   private readonly splashLoaderWrapEl: HTMLElement;
   private readonly splashLoaderFillEl: HTMLElement;
   private readonly splashLoaderPctEl: HTMLElement;
+  private readonly splashLoaderLabelEl: HTMLElement | null;
+  private mapLoadPct = 0;
+  private mapLoadDone = false;
+  private mapLoadLabel = 'LOADING SECTOR D2';
   private readonly logoSparks: {
     x: number;
     y: number;
@@ -268,7 +323,10 @@ export class HUD {
     difficulty: 'normal',
   };
 
-  private onPreviewChange?: (config: MatchConfig) => void;
+  private readonly onPreviewChange: (config: MatchConfig) => void;
+  private readonly onLanDisconnectCb: () => void;
+  private readonly onLanConfigChangeCb: (config: Partial<LanLobbyConfig>) => void;
+  private readonly onPlayCb: (config: MatchConfig) => void;
   private onSettingsEmit?: (settings: GameSettings) => void;
 
   private currentSpread = 8;
@@ -307,10 +365,13 @@ export class HUD {
   }) {
     this.onPreviewChange = callbacks.onPreviewChange;
     this.onSettingsEmit = callbacks.onSettingsChange;
+    this.onLanDisconnectCb = callbacks.onLanDisconnect;
+    this.onLanConfigChangeCb = callbacks.onLanConfigChange;
+    this.onPlayCb = callbacks.onPlay;
     this.hudEl = this.requireEl('hud');
     this.splashScreenEl = this.requireEl('splash-screen');
     this.playModalEl = this.requireEl('play-modal');
-    this.playModalFooterEl = this.playModalEl.querySelector('.play-modal-footer') as HTMLElement;
+    this.playModalFooterEl = this.requireEl('play-modal-footer');
     this.menuOverlayEl = this.requireEl('menu-overlay');
     this.pauseOverlayEl = this.requireEl('pause-overlay');
     this.respawnOverlayEl = this.requireEl('respawn-overlay');
@@ -319,23 +380,78 @@ export class HUD {
     this.nvgOverlayEl = this.requireEl('nvg-overlay');
     this.nvgFlashOverlayEl = this.requireEl('nvg-flash-overlay');
 
-    // Setup controls
-    this.tabMpBtn = this.requireEl('tab-mp-btn');
-    this.tabBrBtn = this.requireEl('tab-br-btn');
-    this.tabLanBtn = this.requireEl('tab-lan-btn');
-    this.mpModeRow = this.requireEl('mp-mode-row');
-    this.mpMapRow = this.requireEl('mp-map-row');
-    this.mpWeatherRow = this.requireEl('mp-weather-row');
-    this.mpDifficultyRow = this.requireEl('mp-difficulty-row');
+    // Load saved player preferences
+    const savedPrefs = this.loadMatchPrefs();
+    this.mpSubMode = savedPrefs.mpSubMode;
+    this.matchConfig = {
+      category: 'multiplayer',
+      mapId: savedPrefs.mapId,
+      weather: savedPrefs.weather,
+      mode: savedPrefs.mpSubMode,
+      survivalType: savedPrefs.survivalType,
+      playerTeam: savedPrefs.playerTeam,
+      loadoutId: savedPrefs.loadoutId,
+      difficulty: savedPrefs.difficulty,
+    };
+
+    // Wizard navigation controls
+    this.wizardBackBtn = this.requireEl('wizard-back-btn');
+    this.wizardBreadcrumbEl = this.requireEl('wizard-breadcrumb');
+    this.wizardHeadingEl = this.requireEl('wizard-heading');
+    this.wizSteps = {
+      root: this.requireEl('wiz-step-root'),
+      category: this.requireEl('wiz-step-category'),
+      solo_mp_1: this.requireEl('wiz-step-solo-mp-1'),
+      solo_mp_2: this.requireEl('wiz-step-solo-mp-2'),
+      solo_br_1: this.requireEl('wiz-step-solo-br-1'),
+      solo_br_2: this.requireEl('wiz-step-solo-br-2'),
+      lan_connect: this.requireEl('wiz-step-lan-connect'),
+      lan_lobby: this.requireEl('wiz-step-lan-lobby'),
+    };
+    this.wizPickMpBtn = this.requireEl('wiz-pick-mp');
+    this.wizPickBrBtn = this.requireEl('wiz-pick-br');
+    this.wizMpBadgeEl = this.requireEl('wiz-mp-badge');
+    this.wizMpDescEl = this.requireEl('wiz-mp-desc');
+
+    // Solo -> MP
+    this.modeTeamBattleBtn = this.requireEl('mode-teambattle-btn');
+    this.modeSdBtn = this.requireEl('mode-sd-btn');
+    this.modeSurvivalBtn = this.requireEl('mode-survival-btn');
+    this.mapRuinedBtn = this.requireEl('map-ruined-btn');
+    this.mapD2Btn = this.requireEl('map-d2-btn');
+    this.weatherDayBtn = this.requireEl('weather-day-btn');
+    this.weatherNightBtn = this.requireEl('weather-night-btn');
+    this.wizMp1HintEl = this.requireEl('wiz-mp1-hint');
     this.diffEasyBtn = this.requireEl('diff-easy-btn');
     this.diffNormalBtn = this.requireEl('diff-normal-btn');
     this.diffHardBtn = this.requireEl('diff-hard-btn');
-    this.mpLoadoutRow = this.requireEl('mp-loadout-row');
+    this.mpSquadSubRow = this.requireEl('mp-squad-sub-row');
+    this.mpSurvSquadBtn = this.requireEl('mp-surv-squad-btn');
+    this.mpSurvSoloBtn = this.requireEl('mp-surv-solo-btn');
+    this.teamRedBtn = this.requireEl('team-red-btn');
+    this.teamGreenBtn = this.requireEl('team-green-btn');
+    this.menuLoadoutBtns = [
+      this.requireEl('menu-loadout-1'),
+      this.requireEl('menu-loadout-2'),
+      this.requireEl('menu-loadout-3'),
+    ];
+    this.menuLoadoutDesc = this.requireEl('menu-loadout-desc');
+
+    // Solo -> BR
+    this.brMapD2Btn = this.requireEl('br-map-d2-btn');
+    this.brMapRuinedBtn = this.requireEl('br-map-ruined-btn');
+    this.brWeatherDayBtn = this.requireEl('br-weather-day-btn');
+    this.brWeatherNightBtn = this.requireEl('br-weather-night-btn');
+    this.brSoloBtn = this.requireEl('br-solo-btn');
+    this.brSquadBtn = this.requireEl('br-squad-btn');
+    this.brTeamRedBtn = this.requireEl('br-team-red-btn');
+    this.brTeamGreenBtn = this.requireEl('br-team-green-btn');
+    this.brDiffEasyBtn = this.requireEl('br-diff-easy-btn');
+    this.brDiffNormalBtn = this.requireEl('br-diff-normal-btn');
+    this.brDiffHardBtn = this.requireEl('br-diff-hard-btn');
+
+    // LAN
     this.playBtnEl = this.requireEl('play-btn');
-    this.lanNoteEl = this.requireEl('lan-status-note');
-    this.lanPanelEl = this.requireEl('lan-panel');
-    this.lanConnectViewEl = this.requireEl('lan-connect-view');
-    this.lanLobbyViewEl = this.requireEl('lan-lobby-view');
     this.lanHostInput = this.requireEl('lan-host-input') as HTMLInputElement;
     this.lanNameInput = this.requireEl('lan-name-input') as HTMLInputElement;
     this.lanConnMsgEl = this.requireEl('lan-conn-msg');
@@ -350,6 +466,8 @@ export class HUD {
     this.lanBalanceBadgeEl = this.requireEl('lan-balance-badge');
     this.lanPlayerListEl = this.requireEl('lan-player-list');
     this.lanHostControlsEl = this.requireEl('lan-host-controls');
+    this.lanConfigOwnerTagEl = this.requireEl('lan-config-owner-tag');
+    this.lanModeRow = this.requireEl('lan-mode-row');
     this.lanClientWaitMsgEl = this.requireEl('lan-client-wait-msg');
     this.lanModeTbBtn = this.requireEl('lan-mode-tb');
     this.lanModeSdBtn = this.requireEl('lan-mode-sd');
@@ -358,27 +476,23 @@ export class HUD {
     this.lanWeatherDayBtn = this.requireEl('lan-weather-day');
     this.lanWeatherNightBtn = this.requireEl('lan-weather-night');
     this.lanFillBotsToggle = this.requireEl('lan-fill-bots-toggle') as HTMLInputElement;
+    this.lanTeamRedBtn = this.requireEl('lan-team-red-btn');
+    this.lanTeamGreenBtn = this.requireEl('lan-team-green-btn');
+    this.lanLoadoutBtns = [
+      this.requireEl('lan-loadout-1'),
+      this.requireEl('lan-loadout-2'),
+      this.requireEl('lan-loadout-3'),
+    ];
+    this.lanPlayerLoadoutRow = this.requireEl('lan-player-loadout-row');
+    this.lanPlayerSquadRow = this.requireEl('lan-player-squad-row');
+    this.lanBrSoloBtn = this.requireEl('lan-br-solo-btn');
+    this.lanBrSquadBtn = this.requireEl('lan-br-squad-btn');
+    this.lanLocalCallsignBadgeEl = this.requireEl('lan-local-callsign-badge');
+    this.lanPlayerChoiceDescEl = this.requireEl('lan-player-choice-desc');
     this.lanStartBtn = this.requireEl('lan-start-btn');
-    this.mapRuinedBtn = this.requireEl('map-ruined-btn');
-    this.mapD2Btn = this.requireEl('map-d2-btn');
-    this.weatherDayBtn = this.requireEl('weather-day-btn');
-    this.weatherNightBtn = this.requireEl('weather-night-btn');
+
     this.minimapLabelEl = this.requireEl('minimap-label');
     this.killFeedEl = this.requireEl('kill-feed');
-    this.modeTeamBattleBtn = this.requireEl('mode-teambattle-btn');
-    this.modeSdBtn = this.requireEl('mode-sd-btn');
-    this.modeSurvivalBtn = this.requireEl('mode-survival-btn');
-    this.survivalSubRow = this.requireEl('squad-sub-row');
-    this.survSquadBtn = this.requireEl('surv-squad-btn');
-    this.survSoloBtn = this.requireEl('surv-solo-btn');
-    this.teamRedBtn = this.requireEl('team-red-btn');
-    this.teamGreenBtn = this.requireEl('team-green-btn');
-    this.menuLoadoutBtns = [
-      this.requireEl('menu-loadout-1'),
-      this.requireEl('menu-loadout-2'),
-      this.requireEl('menu-loadout-3'),
-    ];
-    this.menuLoadoutDesc = this.requireEl('menu-loadout-desc');
 
     this.respawnCountdownEl = this.requireEl('respawn-countdown');
     this.respawnLoadoutBtns = [
@@ -427,6 +541,7 @@ export class HUD {
     this.splashLoaderWrapEl = this.requireEl('splash-loader-wrap');
     this.splashLoaderFillEl = this.requireEl('splash-loader-fill');
     this.splashLoaderPctEl = this.requireEl('splash-loader-pct');
+    this.splashLoaderLabelEl = this.splashLoaderWrapEl.querySelector('.splash-loader-label');
     this.initMenuEmbers();
     this.initMenuBackgroundAndSplash(callbacks.onAudioUnlockGesture);
 
@@ -576,23 +691,56 @@ export class HUD {
       callbacks.onResetCustomMusic();
     });
 
-    // Pre-match setup listeners
-    this.tabMpBtn.addEventListener('click', () => {
-      this.lanTabSelected = false;
-      this.setCategory('multiplayer');
+    // Wizard Step Navigation (instant transitions, clear BACK on every step)
+    this.wizardBackBtn.addEventListener('click', () => this.handleWizardBack());
+
+    this.requireEl('wiz-pick-solo').addEventListener('click', () => {
+      this.wizardBranch = 'solo';
+      this.setWizardStep('category');
     });
-    this.tabBrBtn.addEventListener('click', () => {
-      this.lanTabSelected = false;
-      this.setCategory('battle_royale');
+    this.requireEl('wiz-pick-lan').addEventListener('click', () => {
+      this.wizardBranch = 'lan';
+      this.setWizardStep('category');
     });
-    this.tabLanBtn.addEventListener('click', () => {
+
+    this.wizPickMpBtn.addEventListener('click', () => {
+      this.wizardCategory = 'multiplayer';
       this.matchConfig.category = 'multiplayer';
-      if (this.matchConfig.mode === 'battle_royale') {
-        this.matchConfig.mode = 'team_battle';
+      this.matchConfig.mode = this.mpSubMode;
+      if (this.wizardBranch === 'solo') {
+        this.setWizardStep('solo_mp_1');
+      } else if (this.lanConnected) {
+        this.lanLobbyMode = this.mpSubMode === 'search_destroy' ? 'search_destroy' : 'team_battle';
+        this.onLanConfigChangeCb({
+          mode: this.lanLobbyMode,
+          mapId: this.matchConfig.mapId,
+          weather: this.matchConfig.weather,
+        });
+        this.setWizardStep('lan_lobby');
+      } else {
+        this.setWizardStep('lan_connect');
       }
-      this.lanTabSelected = true;
       this.syncSetupUI();
-      this.onPreviewChange?.({ ...this.matchConfig });
+    });
+
+    this.wizPickBrBtn.addEventListener('click', () => {
+      this.wizardCategory = 'battle_royale';
+      this.matchConfig.category = 'battle_royale';
+      this.matchConfig.mode = 'battle_royale';
+      if (this.wizardBranch === 'solo') {
+        this.setWizardStep('solo_br_1');
+      } else if (this.lanConnected) {
+        this.lanLobbyMode = 'battle_royale';
+        this.onLanConfigChangeCb({
+          mode: 'battle_royale',
+          mapId: this.matchConfig.mapId,
+          weather: this.matchConfig.weather,
+        });
+        this.setWizardStep('lan_lobby');
+      } else {
+        this.setWizardStep('lan_connect');
+      }
+      this.syncSetupUI();
     });
 
     try {
@@ -642,12 +790,15 @@ export class HUD {
       }
       callbacks.onLanConnect(host, name, this.matchConfig.playerTeam);
     });
-    this.lanDisconnectBtn.addEventListener('click', () => callbacks.onLanDisconnect());
+    this.lanDisconnectBtn.addEventListener('click', () => {
+      callbacks.onLanDisconnect();
+      this.setWizardStep('lan_connect');
+    });
     this.lanModeTbBtn.addEventListener('click', () =>
       callbacks.onLanConfigChange({ mode: 'team_battle' })
     );
     this.lanModeSdBtn.addEventListener('click', () =>
-      callbacks.onLanConfigChange({ mode: 'search_destroy', mapId: 'sector_d2' })
+      callbacks.onLanConfigChange({ mode: 'search_destroy' })
     );
     this.lanMapRuinedBtn.addEventListener('click', () =>
       callbacks.onLanConfigChange({ mapId: 'ruined_city' })
@@ -666,6 +817,10 @@ export class HUD {
     );
     this.lanStartBtn.addEventListener('click', () => callbacks.onLanStartMatch());
 
+    // Solo -> MP Step 1 & 2 listeners
+    this.modeTeamBattleBtn.addEventListener('click', () => this.setMode('team_battle'));
+    this.modeSdBtn.addEventListener('click', () => this.setMode('search_destroy'));
+    this.modeSurvivalBtn.addEventListener('click', () => this.setMode('survival'));
     this.mapRuinedBtn.addEventListener('click', () => this.setMap('ruined_city'));
     this.mapD2Btn.addEventListener('click', () => this.setMap('sector_d2'));
     this.weatherDayBtn.addEventListener('click', () => this.setWeather('dust_day'));
@@ -673,22 +828,39 @@ export class HUD {
     this.diffEasyBtn.addEventListener('click', () => this.setDifficulty('easy'));
     this.diffNormalBtn.addEventListener('click', () => this.setDifficulty('normal'));
     this.diffHardBtn.addEventListener('click', () => this.setDifficulty('hard'));
-    this.modeTeamBattleBtn.addEventListener('click', () => this.setMode('team_battle'));
-    this.modeSdBtn.addEventListener('click', () => this.setMode('search_destroy'));
-    this.modeSurvivalBtn.addEventListener('click', () => this.setMode('survival'));
-    this.survSquadBtn.addEventListener('click', () => this.setSurvivalType('squad'));
-    this.survSoloBtn.addEventListener('click', () => this.setSurvivalType('solo'));
-    this.teamRedBtn.addEventListener('click', () => {
+    this.mpSurvSquadBtn.addEventListener('click', () => this.setSurvivalType('squad'));
+    this.mpSurvSoloBtn.addEventListener('click', () => this.setSurvivalType('solo'));
+    this.teamRedBtn.addEventListener('click', () => this.setPlayerTeam('red'));
+    this.teamGreenBtn.addEventListener('click', () => this.setPlayerTeam('green'));
+
+    // Solo -> BR Step 1 & 2 listeners
+    this.brMapD2Btn.addEventListener('click', () => this.setMap('sector_d2'));
+    this.brMapRuinedBtn.addEventListener('click', () => this.setMap('ruined_city'));
+    this.brWeatherDayBtn.addEventListener('click', () => this.setWeather('dust_day'));
+    this.brWeatherNightBtn.addEventListener('click', () => this.setWeather('night_sandstorm'));
+    this.brSoloBtn.addEventListener('click', () => this.setSurvivalType('solo'));
+    this.brSquadBtn.addEventListener('click', () => this.setSurvivalType('squad'));
+    this.brTeamRedBtn.addEventListener('click', () => this.setPlayerTeam('red'));
+    this.brTeamGreenBtn.addEventListener('click', () => this.setPlayerTeam('green'));
+    this.brDiffEasyBtn.addEventListener('click', () => this.setDifficulty('easy'));
+    this.brDiffNormalBtn.addEventListener('click', () => this.setDifficulty('normal'));
+    this.brDiffHardBtn.addEventListener('click', () => this.setDifficulty('hard'));
+
+    // LAN personal choices
+    this.lanTeamRedBtn.addEventListener('click', () => {
       this.setPlayerTeam('red');
       if (this.lanConnected) callbacks.onLanSwitchTeam('red');
     });
-    this.teamGreenBtn.addEventListener('click', () => {
+    this.lanTeamGreenBtn.addEventListener('click', () => {
       this.setPlayerTeam('green');
       if (this.lanConnected) callbacks.onLanSwitchTeam('green');
     });
+    this.lanBrSoloBtn.addEventListener('click', () => this.setSurvivalType('solo'));
+    this.lanBrSquadBtn.addEventListener('click', () => this.setSurvivalType('squad'));
 
     ([1, 2, 3] as LoadoutId[]).forEach((id, idx) => {
       this.menuLoadoutBtns[idx].addEventListener('click', () => this.setMenuLoadout(id));
+      this.lanLoadoutBtns[idx].addEventListener('click', () => this.setMenuLoadout(id));
       this.respawnLoadoutBtns[idx].addEventListener('click', () => {
         this.setRespawnLoadoutHighlight(id);
         callbacks.onSelectRespawnLoadout(id);
@@ -703,10 +875,7 @@ export class HUD {
     this.playModalEl.addEventListener('click', (e) => {
       if (e.target === this.playModalEl) this.closeModals();
     });
-    this.requireEl('play-btn').addEventListener('click', () => {
-      this.closeModals();
-      callbacks.onPlay({ ...this.matchConfig });
-    });
+    this.playBtnEl.addEventListener('click', () => this.handleWizardFooterAction());
     this.requireEl('settings-btn').addEventListener('click', () => this.openSettings());
     this.requireEl('credits-btn').addEventListener('click', () => this.openCredits());
 
@@ -784,55 +953,159 @@ export class HUD {
     this.fpsToggle.addEventListener('change', emitSettings);
   }
 
-  private setCategory(category: TopCategory): void {
-    this.matchConfig.category = category;
-    if (category === 'battle_royale') {
-      this.matchConfig.mode = 'battle_royale';
-    } else if (this.matchConfig.mode === 'battle_royale') {
-      this.matchConfig.mode = 'team_battle';
+  private loadMatchPrefs(): SavedMatchPrefs {
+    const defaults: SavedMatchPrefs = {
+      mpSubMode: 'team_battle',
+      mapId: 'sector_d2',
+      weather: 'night_sandstorm',
+      difficulty: 'normal',
+      playerTeam: 'green',
+      loadoutId: 1,
+      survivalType: 'squad',
+    };
+    try {
+      const raw = localStorage.getItem(MATCH_PREFS_STORAGE_KEY);
+      if (!raw) return defaults;
+      const p = JSON.parse(raw) as Partial<SavedMatchPrefs>;
+      return {
+        mpSubMode:
+          p.mpSubMode === 'team_battle' || p.mpSubMode === 'search_destroy' || p.mpSubMode === 'survival'
+            ? p.mpSubMode
+            : defaults.mpSubMode,
+        mapId: p.mapId === 'ruined_city' || p.mapId === 'sector_d2' ? p.mapId : defaults.mapId,
+        weather:
+          p.weather === 'dust_day' || p.weather === 'night_sandstorm'
+            ? p.weather
+            : defaults.weather,
+        difficulty:
+          p.difficulty === 'easy' || p.difficulty === 'normal' || p.difficulty === 'hard'
+            ? p.difficulty
+            : defaults.difficulty,
+        playerTeam: p.playerTeam === 'red' || p.playerTeam === 'green' ? p.playerTeam : defaults.playerTeam,
+        loadoutId: p.loadoutId === 1 || p.loadoutId === 2 || p.loadoutId === 3 ? p.loadoutId : defaults.loadoutId,
+        survivalType:
+          p.survivalType === 'solo' || p.survivalType === 'squad'
+            ? p.survivalType
+            : defaults.survivalType,
+      };
+    } catch {
+      return defaults;
     }
+  }
+
+  private saveMatchPrefs(): void {
+    try {
+      const prefs: SavedMatchPrefs = {
+        mpSubMode: this.mpSubMode,
+        mapId: this.matchConfig.mapId,
+        weather: this.matchConfig.weather,
+        difficulty: this.matchConfig.difficulty,
+        playerTeam: this.matchConfig.playerTeam,
+        loadoutId: this.matchConfig.loadoutId,
+        survivalType: this.matchConfig.survivalType,
+      };
+      localStorage.setItem(MATCH_PREFS_STORAGE_KEY, JSON.stringify(prefs));
+    } catch {
+      // ignore storage errors
+    }
+  }
+
+  private setWizardStep(step: WizardStep): void {
+    this.wizardStep = step;
+    (Object.keys(this.wizSteps) as WizardStep[]).forEach((k) => {
+      this.wizSteps[k].classList.toggle('hidden', k !== step);
+    });
     this.syncSetupUI();
-    this.onPreviewChange?.({ ...this.matchConfig });
+  }
+
+  private handleWizardBack(): void {
+    switch (this.wizardStep) {
+      case 'root':
+        this.closeModals();
+        break;
+      case 'category':
+        this.setWizardStep('root');
+        break;
+      case 'solo_mp_1':
+      case 'solo_br_1':
+      case 'lan_connect':
+        this.setWizardStep('category');
+        break;
+      case 'solo_mp_2':
+        this.setWizardStep('solo_mp_1');
+        break;
+      case 'solo_br_2':
+        this.setWizardStep('solo_br_1');
+        break;
+      case 'lan_lobby':
+        this.onLanDisconnectCb();
+        this.setWizardStep('lan_connect');
+        break;
+    }
+  }
+
+  private handleWizardFooterAction(): void {
+    if (this.wizardStep === 'solo_mp_1') {
+      this.setWizardStep('solo_mp_2');
+      return;
+    }
+    if (this.wizardStep === 'solo_br_1') {
+      this.setWizardStep('solo_br_2');
+      return;
+    }
+    if (this.wizardStep === 'solo_mp_2' || this.wizardStep === 'solo_br_2') {
+      this.closeModals();
+      this.onPlayCb({ ...this.matchConfig });
+    }
+  }
+
+  public getSelectedSurvivalType(): SurvivalType {
+    return this.matchConfig.survivalType;
   }
 
   private setMap(mapId: MapId): void {
     this.matchConfig.mapId = mapId;
+    this.saveMatchPrefs();
     this.syncSetupUI();
     this.onPreviewChange?.({ ...this.matchConfig });
   }
 
   private setWeather(weather: WeatherMode): void {
     this.matchConfig.weather = weather;
+    this.saveMatchPrefs();
     this.syncSetupUI();
     this.onPreviewChange?.({ ...this.matchConfig });
   }
 
   private setDifficulty(difficulty: DifficultyLevel): void {
     this.matchConfig.difficulty = difficulty;
+    this.saveMatchPrefs();
     this.syncSetupUI();
   }
 
-  private setMode(mode: GameMode): void {
+  private setMode(mode: 'team_battle' | 'search_destroy' | 'survival'): void {
+    this.mpSubMode = mode;
     this.matchConfig.mode = mode;
-    if (mode === 'search_destroy') {
-      this.matchConfig.mapId = 'sector_d2';
-    }
+    this.saveMatchPrefs();
     this.syncSetupUI();
     this.onPreviewChange?.({ ...this.matchConfig });
   }
 
   private setSurvivalType(type: SurvivalType): void {
     this.matchConfig.survivalType = type;
+    this.saveMatchPrefs();
     this.syncSetupUI();
   }
 
   private setPlayerTeam(team: TeamColor): void {
     this.matchConfig.playerTeam = team;
+    this.saveMatchPrefs();
     this.syncSetupUI();
   }
 
   private setMenuLoadout(id: LoadoutId): void {
     this.matchConfig.loadoutId = id;
+    this.saveMatchPrefs();
     this.syncSetupUI();
   }
 
@@ -874,12 +1147,30 @@ export class HUD {
   }
 
   public setLanConnectionState(phase: ConnectionPhase, message: string): void {
+    const wasConnected = this.lanConnected;
     this.lanConnected = phase === 'connected';
-    this.lanConnectViewEl.classList.toggle('hidden', this.lanConnected);
-    this.lanLobbyViewEl.classList.toggle('hidden', !this.lanConnected);
 
     if (!this.lanConnected && phase !== 'connecting') {
       this.setHostedIpDisplay(null);
+    }
+
+    if (this.lanConnected && !wasConnected) {
+      this.lanLobbyMode =
+        this.wizardCategory === 'battle_royale'
+          ? 'battle_royale'
+          : this.mpSubMode === 'search_destroy'
+            ? 'search_destroy'
+            : 'team_battle';
+      this.onLanConfigChangeCb({
+        mode: this.lanLobbyMode,
+        mapId: this.matchConfig.mapId,
+        weather: this.matchConfig.weather,
+      });
+      if (this.wizardStep === 'lan_connect') {
+        this.setWizardStep('lan_lobby');
+      }
+    } else if (!this.lanConnected && wasConnected && this.wizardStep === 'lan_lobby') {
+      this.setWizardStep('lan_connect');
     }
 
     if (phase === 'error' || phase === 'connecting') {
@@ -919,13 +1210,17 @@ export class HUD {
 
       if (p.id === localPlayerId) {
         this.matchConfig.playerTeam = p.team;
+        this.lanLocalCallsignBadgeEl.textContent = p.name;
       }
     }
 
-    this.lanRoleBadgeEl.textContent = isHost ? 'HOST // LOBBY CONTROL' : 'CLIENT // CONNECTED';
+    this.lanLobbyMode = lobby.config.mode;
+    this.wizardCategory = lobby.config.mode === 'battle_royale' ? 'battle_royale' : 'multiplayer';
+    this.lanRoleBadgeEl.textContent = isHost ? 'HOST // CONNECTED' : 'CLIENT // CONNECTED';
     this.lanBalanceBadgeEl.textContent = `RED ${redCount} · GREEN ${greenCount}`;
 
     this.lanHostControlsEl.classList.toggle('locked', !isHost);
+    this.lanConfigOwnerTagEl.textContent = isHost ? 'HOST CONTROL' : 'READ-ONLY · HOST';
     this.lanClientWaitMsgEl.classList.toggle('hidden', isHost);
     this.lanStartBtn.classList.toggle('hidden', !isHost);
 
@@ -940,77 +1235,114 @@ export class HUD {
   }
 
   private syncSetupUI(): void {
-    const isLan = this.lanTabSelected;
-    const isBR = !isLan && this.matchConfig.category === 'battle_royale';
-    const isMP = !isLan && !isBR;
+    const branchLabel = this.wizardBranch === 'lan' ? 'LAN PARTY' : 'SOLO';
+    const catLabel = this.wizardCategory === 'battle_royale' ? 'BATTLE ROYALE' : 'MULTIPLAYER';
 
-    this.tabMpBtn.classList.toggle('active', isMP);
-    this.tabBrBtn.classList.toggle('active', isBR);
-    this.tabLanBtn.classList.toggle('active', isLan);
+    const meta: Record<WizardStep, { crumb: string; heading: string }> = {
+      root: { crumb: 'DEPLOY', heading: 'SELECT CONNECTION' },
+      category: { crumb: `${branchLabel} / MODE`, heading: 'CHOOSE GAME MODE' },
+      solo_mp_1: { crumb: 'SOLO / MULTIPLAYER / STEP 1 OF 2', heading: 'MODE, MAP & TIME' },
+      solo_mp_2: { crumb: 'SOLO / MULTIPLAYER / STEP 2 OF 2', heading: 'DIFFICULTY, TEAM & LOADOUT' },
+      solo_br_1: { crumb: 'SOLO / BATTLE ROYALE / STEP 1 OF 2', heading: 'MAP & TIME' },
+      solo_br_2: { crumb: 'SOLO / BATTLE ROYALE / STEP 2 OF 2', heading: 'SQUAD, TEAM & DIFFICULTY' },
+      lan_connect: { crumb: `LAN PARTY / ${catLabel} / HOST OR JOIN`, heading: 'LOCAL WI-FI / HOTSPOT' },
+      lan_lobby: { crumb: `LAN PARTY / ${catLabel} / LOBBY`, heading: 'LAN SQUAD LOBBY' },
+    };
+    const m = meta[this.wizardStep];
+    this.wizardBreadcrumbEl.textContent = m.crumb;
+    this.wizardHeadingEl.textContent = m.heading;
 
-    this.lanPanelEl.classList.toggle('hidden', !isLan);
-    this.playBtnEl.classList.toggle('hidden', isLan);
-    this.playModalFooterEl.classList.toggle('hidden', isLan);
+    if (this.wizardBranch === 'lan') {
+      this.wizMpBadgeEl.textContent = 'LOCAL WI-FI PVP / BOTS';
+      this.wizMpDescEl.textContent = 'Team Battle (First to 40) or Search & Destroy (C4) with friends nearby.';
+    } else {
+      this.wizMpBadgeEl.textContent = 'TACTICAL ARENA';
+      this.wizMpDescEl.textContent = 'Team Battle (First to 40), Search & Destroy (C4), or Wave Survival.';
+    }
 
-    this.mpModeRow.classList.toggle('hidden', !isMP);
-    this.mpMapRow.classList.toggle('hidden', !isMP);
-    this.mpWeatherRow.classList.toggle('hidden', isLan);
-    this.mpDifficultyRow.classList.toggle('hidden', isLan);
-    this.mpLoadoutRow.classList.toggle('hidden', isBR);
+    // Footer CTA visibility & label
+    const showSoloNext = this.wizardStep === 'solo_mp_1' || this.wizardStep === 'solo_br_1';
+    const showSoloPlay = this.wizardStep === 'solo_mp_2' || this.wizardStep === 'solo_br_2';
+    const showLanLobbyFooter = this.wizardStep === 'lan_lobby';
+    this.playModalFooterEl.classList.toggle('hidden', !(showSoloNext || showSoloPlay || showLanLobbyFooter));
+    this.playBtnEl.classList.toggle('hidden', !(showSoloNext || showSoloPlay));
+    if (showSoloNext) {
+      this.playBtnEl.textContent = 'NEXT';
+    } else if (showSoloPlay) {
+      this.playBtnEl.textContent = 'PLAY';
+    }
 
+    // Solo -> MP controls
+    this.modeTeamBattleBtn.classList.toggle('active', this.mpSubMode === 'team_battle');
+    this.modeSdBtn.classList.toggle('active', this.mpSubMode === 'search_destroy');
+    this.modeSurvivalBtn.classList.toggle('active', this.mpSubMode === 'survival');
     this.mapRuinedBtn.classList.toggle('active', this.matchConfig.mapId === 'ruined_city');
     this.mapD2Btn.classList.toggle('active', this.matchConfig.mapId === 'sector_d2');
     this.weatherDayBtn.classList.toggle('active', this.matchConfig.weather === 'dust_day');
     this.weatherNightBtn.classList.toggle('active', this.matchConfig.weather === 'night_sandstorm');
+    this.wizMp1HintEl.textContent =
+      this.mpSubMode === 'search_destroy'
+        ? 'SEARCH & DESTROY · PLANT OR DEFUSE C4 · FIRST TO 5 ROUNDS'
+        : this.mpSubMode === 'survival'
+          ? 'WAVE SURVIVAL · ESCALATING HOSTILES · ZERO RESPAWN IN SOLO'
+          : 'TEAM BATTLE 5V5 · FIRST TO 40 KILLS';
+
     this.diffEasyBtn.classList.toggle('active', this.matchConfig.difficulty === 'easy');
     this.diffNormalBtn.classList.toggle('active', this.matchConfig.difficulty === 'normal');
     this.diffHardBtn.classList.toggle('active', this.matchConfig.difficulty === 'hard');
-    this.minimapLabelEl.textContent = isBR
-      ? 'DESERT BR'
-      : this.matchConfig.mapId === 'sector_d2'
-        ? 'SECTOR D2'
-        : 'RUINED CITY';
-
-    this.modeTeamBattleBtn.classList.toggle('active', this.matchConfig.mode === 'team_battle');
-    this.modeSdBtn.classList.toggle('active', this.matchConfig.mode === 'search_destroy');
-    this.modeSurvivalBtn.classList.toggle('active', this.matchConfig.mode === 'survival');
-
-    const showSquadRow = !isLan && (isBR || this.matchConfig.mode === 'survival');
-    this.survivalSubRow.classList.toggle('hidden', !showSquadRow);
-    this.survSquadBtn.textContent = isBR ? 'SQUAD (4)' : 'SQUAD (3)';
-    this.survSquadBtn.classList.toggle('active', this.matchConfig.survivalType === 'squad');
-    this.survSoloBtn.classList.toggle('active', this.matchConfig.survivalType === 'solo');
+    this.mpSquadSubRow.classList.toggle('hidden', this.mpSubMode !== 'survival');
+    this.mpSurvSquadBtn.classList.toggle('active', this.matchConfig.survivalType === 'squad');
+    this.mpSurvSoloBtn.classList.toggle('active', this.matchConfig.survivalType === 'solo');
     this.teamRedBtn.classList.toggle('active', this.matchConfig.playerTeam === 'red');
     this.teamGreenBtn.classList.toggle('active', this.matchConfig.playerTeam === 'green');
 
+    // Solo -> BR controls
+    this.brMapD2Btn.classList.toggle('active', this.matchConfig.mapId === 'sector_d2');
+    this.brMapRuinedBtn.classList.toggle('active', this.matchConfig.mapId === 'ruined_city');
+    this.brWeatherDayBtn.classList.toggle('active', this.matchConfig.weather === 'dust_day');
+    this.brWeatherNightBtn.classList.toggle('active', this.matchConfig.weather === 'night_sandstorm');
+    this.brSoloBtn.classList.toggle('active', this.matchConfig.survivalType === 'solo');
+    this.brSquadBtn.classList.toggle('active', this.matchConfig.survivalType === 'squad');
+    this.brTeamRedBtn.classList.toggle('active', this.matchConfig.playerTeam === 'red');
+    this.brTeamGreenBtn.classList.toggle('active', this.matchConfig.playerTeam === 'green');
+    this.brDiffEasyBtn.classList.toggle('active', this.matchConfig.difficulty === 'easy');
+    this.brDiffNormalBtn.classList.toggle('active', this.matchConfig.difficulty === 'normal');
+    this.brDiffHardBtn.classList.toggle('active', this.matchConfig.difficulty === 'hard');
+
+    // Loadout buttons (Solo MP + LAN MP)
     this.menuLoadoutBtns.forEach((btn, idx) => {
       btn.classList.toggle('active', idx + 1 === this.matchConfig.loadoutId);
     });
+    this.lanLoadoutBtns.forEach((btn, idx) => {
+      btn.classList.toggle('active', idx + 1 === this.matchConfig.loadoutId);
+    });
 
-    if (isBR) {
-      this.menuLoadoutDesc.textContent =
-        'START WITH PISTOL · SCAVENGE RIFLES / ARMOR / LOOT · SURVIVE RED SMOKE ZONE';
-      this.lanNoteEl.textContent = '16 COMBATANTS (15 AI BOTS) · HELICOPTER DROP · NO INTERNET REQUIRED';
-    } else if (isLan) {
-      const spec = LOADOUTS[this.matchConfig.loadoutId];
-      this.menuLoadoutDesc.textContent = `${spec.primaryLabel} · P226 PISTOL · ${spec.fragCount} FRAG`;
-      this.lanNoteEl.textContent = this.lanConnected
-        ? 'LAN SESSION READY · 20HZ LOCAL WI-FI / HOTSPOT SYNC'
-        : 'HOST ON PHONE HOTSPOT OR JOIN LOCAL SERVER · ZERO INTERNET';
-    } else {
-      const spec = LOADOUTS[this.matchConfig.loadoutId];
-      const utilText = spec.utilityCount > 0 ? `${spec.utilityCount} ${spec.utilityLabel}` : 'NO UTILITY';
-      this.menuLoadoutDesc.textContent = `${spec.primaryLabel} · P226 PISTOL · ${spec.fragCount} FRAG · ${utilText}`;
-      this.lanNoteEl.textContent =
-        this.matchConfig.mode === 'search_destroy'
-          ? 'SEARCH & DESTROY (FIRST TO 5 ROUNDS) · BOT MATCH + LOCAL LAN READY'
-          : 'BOT MATCH + LOCAL LAN READY · NO INTERNET REQUIRED';
-    }
+    const spec = LOADOUTS[this.matchConfig.loadoutId];
+    const utilText = spec.utilityCount > 0 ? `${spec.utilityCount} ${spec.utilityLabel}` : 'NO UTILITY';
+    this.menuLoadoutDesc.textContent = `${spec.primaryLabel} · P226 PISTOL · ${spec.fragCount} FRAG · ${utilText}`;
+
+    // LAN personal rows (MP shows Loadout, BR shows Squad/Solo)
+    const isLanBr = this.lanLobbyMode === 'battle_royale';
+    this.lanModeRow.classList.toggle('hidden', isLanBr);
+    this.lanPlayerLoadoutRow.classList.toggle('hidden', isLanBr);
+    this.lanPlayerSquadRow.classList.toggle('hidden', !isLanBr);
+    this.lanTeamRedBtn.classList.toggle('active', this.matchConfig.playerTeam === 'red');
+    this.lanTeamGreenBtn.classList.toggle('active', this.matchConfig.playerTeam === 'green');
+    this.lanBrSoloBtn.classList.toggle('active', this.matchConfig.survivalType === 'solo');
+    this.lanBrSquadBtn.classList.toggle('active', this.matchConfig.survivalType === 'squad');
+    this.lanPlayerChoiceDescEl.textContent = isLanBr
+      ? `${this.matchConfig.survivalType === 'squad' ? 'SQUAD (4)' : 'SOLO'} · DROP WITH PISTOL & SCAVENGE`
+      : `${spec.primaryLabel} · P226 PISTOL · ${spec.fragCount} FRAG`;
+
+    // Minimap header label
+    this.minimapLabelEl.textContent =
+      this.matchConfig.mapId === 'sector_d2' ? 'SECTOR D2' : 'RUINED CITY';
   }
 
   private openPlayModal(): void {
     this.settingsModalEl.classList.add('hidden');
     this.creditsModalEl.classList.add('hidden');
+    this.setWizardStep('root');
     this.playModalEl.classList.remove('hidden');
   }
 
@@ -1156,6 +1488,15 @@ export class HUD {
     this.musicTrackNameEl.textContent = label;
   }
 
+  public setMapLoadProgress(pct: number, done = false, label?: string): void {
+    this.mapLoadPct = Math.max(this.mapLoadPct, Math.min(100, Math.round(pct)));
+    if (done) this.mapLoadDone = true;
+    if (label) this.mapLoadLabel = label;
+    if (this.splashLoaderLabelEl) {
+      this.splashLoaderLabelEl.textContent = this.mapLoadLabel;
+    }
+  }
+
   private initMenuBackgroundAndSplash(onAudioUnlock: () => void): void {
     const splashBg = this.splashScreenEl.querySelector('.splash-bg') as HTMLElement | null;
     if (splashBg) {
@@ -1171,24 +1512,43 @@ export class HUD {
       { passive: true }
     );
 
-    // Step A (0-5s): pure fullscreen home.png + subtle zoom + embers
-    // Step B (at 5s): reveal sleek crimson/metallic loader filling 0% -> 100%
+    // Step A (0-5s): pure fullscreen home.png + subtle zoom + embers (while GLB preloads)
+    // Step B (at 5s): reveal sleek crimson/metallic loader reflecting real GLB + init progress
     // Step C (at 100%): fade out loader & splash, reveal Home screen with animated logo + START button
     const SPLASH_ART_MS = 5000;
     const LOADER_DURATION_MS = 1600;
+    const MAX_WAIT_AFTER_LOADER_MS = 6000;
 
     window.setTimeout(() => {
       this.splashLoaderWrapEl.classList.add('active');
+      if (this.splashLoaderLabelEl) {
+        this.splashLoaderLabelEl.textContent = this.mapLoadDone ? 'SYSTEM INITIALIZATION' : this.mapLoadLabel;
+      }
       const loadStart = performance.now();
 
       const stepLoader = (now: number): void => {
-        const t = Math.min(1, (now - loadStart) / LOADER_DURATION_MS);
+        const elapsed = now - loadStart;
+        const t = Math.min(1, elapsed / LOADER_DURATION_MS);
         const eased = 1 - Math.pow(1 - t, 2.1);
-        const pct = Math.min(100, Math.round(eased * 100));
+        const timedOut = elapsed > LOADER_DURATION_MS + MAX_WAIT_AFTER_LOADER_MS;
+        const ready = this.mapLoadDone || timedOut;
+
+        let pct = Math.round(eased * 100);
+        if (!ready) {
+          pct = Math.min(95, Math.max(Math.round(eased * 55), Math.round(this.mapLoadPct * 0.95)));
+        } else if (t < 1) {
+          pct = Math.min(99, Math.max(pct, this.mapLoadPct));
+        } else {
+          pct = 100;
+        }
+
         this.splashLoaderFillEl.style.width = `${pct}%`;
         this.splashLoaderPctEl.textContent = `${pct}%`;
+        if (this.splashLoaderLabelEl) {
+          this.splashLoaderLabelEl.textContent = ready ? 'SYSTEM INITIALIZATION' : this.mapLoadLabel;
+        }
 
-        if (t < 1) {
+        if (t < 1 || !ready) {
           requestAnimationFrame(stepLoader);
           return;
         }
@@ -1465,7 +1825,7 @@ export class HUD {
     this.lastWeaponHudKey = key;
 
     const primaryShort: Record<WeaponType, string> = {
-      rifle: 'M4A1',
+      rifle: 'AK-47',
       shotgun: 'M870',
       sniper: 'M24-X',
       pistol: 'P226',

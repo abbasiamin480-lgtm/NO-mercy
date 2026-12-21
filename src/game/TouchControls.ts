@@ -3,7 +3,8 @@ export interface TouchControlCallbacks {
   onMove: (moveRight: number, moveForward: number, autoSprint: boolean) => void;
   onLookDelta: (dx: number, dy: number) => void;
   onHipFireChange: (held: boolean) => void;
-  onAdsFireChange: (held: boolean) => void;
+  onAdsFireChange: (held: boolean, canceled: boolean) => void;
+  onAdsToggle: () => void;
   onJump: () => void;
   onCrouchToggle: () => boolean;
   onReload: () => void;
@@ -36,6 +37,8 @@ export class TouchControls {
 
   private readonly hipFireBtn: HTMLElement;
   private readonly adsFireBtn: HTMLElement;
+  private readonly adsFireHintEl: HTMLElement;
+  private readonly adsOnlyBtn: HTMLElement;
   private readonly jumpBtn: HTMLElement;
   private readonly crouchBtn: HTMLElement;
   private readonly reloadBtn: HTMLElement;
@@ -83,6 +86,10 @@ export class TouchControls {
   private adsFireLastX = 0;
   private adsFireLastY = 0;
 
+  private adsOnlyPointerId: number | null = null;
+  private adsOnlyLastX = 0;
+  private adsOnlyLastY = 0;
+
   private interactPointerId: number | null = null;
   private readonly buttonPointers = new Map<HTMLElement, number>();
 
@@ -94,6 +101,8 @@ export class TouchControls {
 
   // Cached state values so DOM isn't mutated every frame unnecessarily
   private lastCrouching = false;
+  private lastAdsToggle = false;
+  private lastSniperArmed = false;
   private lastNvg = false;
   private lastNvgPct = -1;
   private lastFragCount = -1;
@@ -113,6 +122,8 @@ export class TouchControls {
 
     this.hipFireBtn = this.req('tb-fire-left');
     this.adsFireBtn = this.req('tb-ads-fire');
+    this.adsFireHintEl = this.req('tb-ads-fire-hint');
+    this.adsOnlyBtn = this.req('tb-ads-only');
     this.jumpBtn = this.req('tb-jump');
     this.crouchBtn = this.req('tb-crouch');
     this.reloadBtn = this.req('tb-reload');
@@ -198,6 +209,8 @@ export class TouchControls {
 
   public syncStates(states: {
     crouching: boolean;
+    adsToggle: boolean;
+    sniperArmed: boolean;
     nvg: boolean;
     nvgBattery: number;
     fragCount: number;
@@ -208,6 +221,17 @@ export class TouchControls {
     if (states.crouching !== this.lastCrouching) {
       this.lastCrouching = states.crouching;
       this.crouchBtn.classList.toggle('active', states.crouching);
+    }
+
+    if (states.adsToggle !== this.lastAdsToggle) {
+      this.lastAdsToggle = states.adsToggle;
+      this.adsOnlyBtn.classList.toggle('active', states.adsToggle);
+    }
+
+    if (states.sniperArmed !== this.lastSniperArmed) {
+      this.lastSniperArmed = states.sniperArmed;
+      this.adsFireBtn.classList.toggle('sniper-armed', states.sniperArmed);
+      this.adsFireHintEl.classList.toggle('hidden', !states.sniperArmed);
     }
 
     const batteryPct = Math.max(0, Math.min(100, Math.round(states.nvgBattery * 100)));
@@ -268,6 +292,7 @@ export class TouchControls {
     this.lookPointerId = null;
     this.hipFirePointerId = null;
     this.adsFirePointerId = null;
+    this.adsOnlyPointerId = null;
     this.interactPointerId = null;
 
     for (const btn of this.buttonPointers.keys()) {
@@ -287,12 +312,16 @@ export class TouchControls {
     this.joystickSprintBadgeEl.classList.add('hidden');
 
     this.hipFireBtn.classList.remove('pressed');
-    this.adsFireBtn.classList.remove('pressed', 'active');
+    this.adsFireBtn.classList.remove('pressed', 'active', 'sniper-armed');
+    this.adsFireHintEl.classList.add('hidden');
+    this.adsOnlyBtn.classList.remove('pressed', 'active');
     this.interactBtn.classList.remove('active');
+    this.lastAdsToggle = false;
+    this.lastSniperArmed = false;
 
     this.callbacks.onMove(0, 0, false);
     this.callbacks.onHipFireChange(false);
-    this.callbacks.onAdsFireChange(false);
+    this.callbacks.onAdsFireChange(false, true);
     this.callbacks.onInteractHold(false);
   }
 
@@ -337,7 +366,7 @@ export class TouchControls {
     setId: (id: number | null) => void,
     getLast: () => [number, number],
     setLast: (x: number, y: number) => void,
-    onChange: (held: boolean) => void
+    onChange: (held: boolean, canceled: boolean) => void
   ): void {
     el.addEventListener('pointerdown', (e: PointerEvent) => {
       if (!this.isTouchLike(e) || !this.gameplayActive) return;
@@ -348,7 +377,7 @@ export class TouchControls {
       setLast(e.clientX, e.clientY);
       this.tryCapture(el, e.pointerId);
       el.classList.add('pressed');
-      onChange(true);
+      onChange(true, false);
     });
 
     el.addEventListener('pointermove', (e: PointerEvent) => {
@@ -363,17 +392,25 @@ export class TouchControls {
       this.rawLookY += dy;
     });
 
-    const release = (e: PointerEvent): void => {
+    const finishUp = (e: PointerEvent): void => {
       if (e.pointerId !== getId()) return;
       e.preventDefault();
       e.stopPropagation();
       setId(null);
       el.classList.remove('pressed');
-      onChange(false);
+      onChange(false, false);
     };
-    el.addEventListener('pointerup', release);
-    el.addEventListener('pointercancel', release);
-    el.addEventListener('lostpointercapture', release);
+    const cancel = (e: PointerEvent): void => {
+      if (e.pointerId !== getId()) return;
+      e.preventDefault();
+      e.stopPropagation();
+      setId(null);
+      el.classList.remove('pressed');
+      onChange(false, true);
+    };
+    el.addEventListener('pointerup', finishUp);
+    el.addEventListener('pointercancel', cancel);
+    el.addEventListener('lostpointercapture', cancel);
   }
 
   private bindEvents(): void {
@@ -479,7 +516,7 @@ export class TouchControls {
       (held) => this.callbacks.onHipFireChange(held)
     );
 
-    // ---------------- RIGHT ADS + FIRE (HOLD TO ADS + FIRE, DRAG TO AIM) ----------------
+    // ---------------- RIGHT ADS + FIRE (ADS FIRST, THEN FIRE / SNIPER RELEASE) ----------------
     this.bindDragFireButton(
       this.adsFireBtn,
       () => this.adsFirePointerId,
@@ -491,11 +528,48 @@ export class TouchControls {
         this.adsFireLastX = x;
         this.adsFireLastY = y;
       },
-      (held) => {
+      (held, canceled) => {
         this.adsFireBtn.classList.toggle('active', held);
-        this.callbacks.onAdsFireChange(held);
+        this.callbacks.onAdsFireChange(held, canceled);
       }
     );
+
+    // ---------------- STANDALONE ADS TOGGLE (TAP TO TOGGLE AIM, DRAG TO ADJUST) ----------------
+    this.adsOnlyBtn.addEventListener('pointerdown', (e: PointerEvent) => {
+      if (!this.isTouchLike(e) || !this.gameplayActive) return;
+      e.preventDefault();
+      e.stopPropagation();
+      if (this.adsOnlyPointerId !== null) return;
+      this.adsOnlyPointerId = e.pointerId;
+      this.adsOnlyLastX = e.clientX;
+      this.adsOnlyLastY = e.clientY;
+      this.tryCapture(this.adsOnlyBtn, e.pointerId);
+      this.adsOnlyBtn.classList.add('pressed');
+      this.callbacks.onAdsToggle();
+    });
+
+    this.adsOnlyBtn.addEventListener('pointermove', (e: PointerEvent) => {
+      if (e.pointerId !== this.adsOnlyPointerId) return;
+      e.preventDefault();
+      e.stopPropagation();
+      const dx = e.clientX - this.adsOnlyLastX;
+      const dy = e.clientY - this.adsOnlyLastY;
+      this.adsOnlyLastX = e.clientX;
+      this.adsOnlyLastY = e.clientY;
+      this.rawLookX += dx;
+      this.rawLookY += dy;
+    });
+
+    const endAdsOnly = (e: PointerEvent): void => {
+      if (e.pointerId !== this.adsOnlyPointerId) return;
+      e.preventDefault();
+      e.stopPropagation();
+      this.adsOnlyPointerId = null;
+      this.adsOnlyBtn.classList.remove('pressed');
+    };
+    this.adsOnlyBtn.addEventListener('pointerup', endAdsOnly);
+    this.adsOnlyBtn.addEventListener('pointercancel', endAdsOnly);
+    this.adsOnlyBtn.addEventListener('lostpointercapture', endAdsOnly);
 
     // ---------------- TACTICAL ACTION BUTTONS ----------------
     this.bindTap(this.jumpBtn, () => this.callbacks.onJump());
@@ -588,7 +662,7 @@ export class TouchControls {
     const clampedDist = Math.max(1, Math.min(dist, maxR));
     const ux = (clampedX / clampedDist) * rescaled;
     const uy = (-clampedY / clampedDist) * rescaled;
-    const autoSprint = normMag >= 0.8 && uy > 0.35;
+    const autoSprint = normMag >= 0.8 && uy >= 0.55 && uy > Math.abs(ux) * 0.72;
 
     this.joystickBaseEl.classList.toggle('sprinting', autoSprint);
     this.joystickSprintBadgeEl.classList.toggle('hidden', !autoSprint);

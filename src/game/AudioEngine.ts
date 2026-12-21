@@ -388,6 +388,33 @@ export class AudioEngine {
     this.scheduleFilteredNoise(ctx, out, noise, now, 580, 0.14, 0.1);
   }
 
+  /** Lightweight cloth + gravel scrape SFX for tactical slide */
+  public playSlide(): void {
+    const audio = this.ready();
+    if (!audio) return;
+    const { ctx, out, noise } = audio;
+    const now = ctx.currentTime;
+
+    const src = ctx.createBufferSource();
+    src.buffer = noise;
+    const filter = ctx.createBiquadFilter();
+    filter.type = 'bandpass';
+    filter.frequency.setValueAtTime(1050, now);
+    filter.frequency.exponentialRampToValueAtTime(340, now + 0.42);
+    filter.Q.value = 1.1;
+
+    const gain = ctx.createGain();
+    gain.gain.setValueAtTime(0.001, now);
+    gain.gain.linearRampToValueAtTime(0.24, now + 0.045);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.45);
+    src.connect(filter).connect(gain).connect(out);
+    src.start(now);
+    src.stop(now + 0.47);
+
+    // Subtle low knee/boot thud on contact
+    this.scheduleClick(ctx, out, now + 0.02, 118, 44, 0.22, 0.09);
+  }
+
   public playLand(intensity = 1): void {
     const audio = this.ready();
     if (!audio) return;

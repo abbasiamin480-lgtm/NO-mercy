@@ -210,7 +210,7 @@ wss.on('connection', (ws) => {
       case 'lobby_config': {
         if (playerId !== room.hostId) return;
         const cfg = msg.config || {};
-        if (cfg.mode === 'team_battle' || cfg.mode === 'search_destroy') {
+        if (cfg.mode === 'team_battle' || cfg.mode === 'search_destroy' || cfg.mode === 'battle_royale') {
           room.config.mode = cfg.mode;
         }
         if (cfg.mapId === 'ruined_city' || cfg.mapId === 'sector_d2') {
@@ -221,9 +221,6 @@ wss.on('connection', (ws) => {
         }
         if (typeof cfg.fillBots === 'boolean') {
           room.config.fillBots = cfg.fillBots;
-        }
-        if (room.config.mode === 'search_destroy') {
-          room.config.mapId = 'sector_d2';
         }
         broadcast(buildLobbySnapshot());
         break;

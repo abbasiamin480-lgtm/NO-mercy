@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { AllyNameplateInfo } from './AlliedSquadManager';
-import { ArenaCollisionWorld, sampleRampHeight } from './CollisionTypes';
+import { ArenaCollisionWorld, sampleArenaFloorY } from './CollisionTypes';
 import { DifficultyLevel } from './Loadouts';
 import { SoldierModelFactory, SoldierRig, TeamColor } from './SoldierModel';
 import { hasTacticalLineOfSight, pickCoverPoint } from './TacticalCover';
@@ -38,6 +38,8 @@ export interface BRBot {
   burstRemaining: number;
   burstCooldown: number;
   shotIntervalTimer: number;
+  losTimer: number;
+  lastCanSee: boolean;
   flashTimer: number;
   staggerTimer: number;
   downed: boolean;
@@ -110,6 +112,7 @@ export class BattleRoyaleManager {
   private zoneCenterZ = 0;
   private zoneRadius = 92;
   private zoneElapsed = 0;
+  private mapBoundsHalf = 88;
 
   // Warm-up + Helicopter Flight Parachute Drop
   private warmupActive = false;
@@ -185,11 +188,13 @@ export class BattleRoyaleManager {
   public setMapData(
     collision: ArenaCollisionWorld,
     arenaShootables: THREE.Object3D[],
-    coverPoints: THREE.Vector3[]
+    coverPoints: THREE.Vector3[],
+    boundsHalf = 88
   ): void {
     this.collision = collision;
     this.arenaShootables = arenaShootables;
     this.coverPoints = coverPoints;
+    this.mapBoundsHalf = Math.max(20, boundsHalf);
   }
 
   public startWarmup(isSquad: boolean, playerTeam: TeamColor): void {
@@ -197,7 +202,7 @@ export class BattleRoyaleManager {
     this.warmupActive = true;
     this.zoneCenterX = 0;
     this.zoneCenterZ = 0;
-    this.zoneRadius = 95;
+    this.zoneRadius = Math.max(30, this.mapBoundsHalf * 1.08);
     this.zoneElapsed = 0;
     this.zoneMesh.visible = false;
     this.zoneRingMesh.visible = false;
@@ -209,9 +214,16 @@ export class BattleRoyaleManager {
       const isAlly = i < squadAllyCount;
       const squadId = isAlly ? 0 : isSquad ? Math.floor((i - squadAllyCount) / 3) + 1 : i + 1;
       const team: TeamColor = isAlly ? playerTeam : enemyTeam;
-      const angle = (i / 15) * Math.PI * 2;
-      const dist = 12 + (i % 4) * 5;
-      const pos = new THREE.Vector3(Math.cos(angle) * dist, 0, Math.sin(angle) * dist);
+      let pos: THREE.Vector3;
+      if (this.coverPoints.length > 0) {
+        const base = this.coverPoints[i % this.coverPoints.length];
+        pos = new THREE.Vector3(base.x, sampleArenaFloorY(this.collision, base.x, base.z, base.y + 1.5, base.y), base.z);
+      } else {
+        const angle = (i / 15) * Math.PI * 2;
+        const dist = 12 + (i % 4) * 5;
+        pos = new THREE.Vector3(Math.cos(angle) * dist, 0, Math.sin(angle) * dist);
+        pos.y = sampleArenaFloorY(this.collision, pos.x, pos.z, 12, 0);
+      }
       this.spawnBot(
         BR_BOT_NAMES[i % BR_BOT_NAMES.length],
         squadId,
@@ -240,9 +252,10 @@ export class BattleRoyaleManager {
     if (flightEnd) this.flightEnd.copy(flightEnd);
     this.flightDuration = flightDuration;
 
-    this.zoneCenterX = (Math.random() - 0.5) * 32;
-    this.zoneCenterZ = (Math.random() - 0.5) * 32;
-    this.zoneRadius = 92;
+    const zScale = this.mapBoundsHalf / 88;
+    this.zoneCenterX = (Math.random() - 0.5) * 32 * zScale;
+    this.zoneCenterZ = (Math.random() - 0.5) * 32 * zScale;
+    this.zoneRadius = 92 * zScale;
     this.zoneElapsed = 0;
     this.zoneMesh.visible = true;
     this.zoneRingMesh.visible = true;
@@ -251,7 +264,7 @@ export class BattleRoyaleManager {
     const enemyTeam: TeamColor = playerTeam === 'red' ? 'green' : 'red';
     const squadAllyCount = isSquad ? 3 : 0;
 
-    // Build well-spaced drop sectors (POIs + outer flanks) so bots spread evenly across the map
+    const maxSpread = Math.max(18, this.mapBoundsHalf * 0.78);
     const dropSectors: { x: number; z: number }[] =
       pois.length > 0
         ? [
@@ -261,17 +274,15 @@ export class BattleRoyaleManager {
             { x: 0, z: -64 },
             { x: 0, z: 64 },
           ]
-        : [
-            { x: -52, z: -48 },
-            { x: 52, z: -48 },
-            { x: 52, z: 50 },
-            { x: -52, z: 50 },
-            { x: 0, z: 0 },
-            { x: -62, z: 0 },
-            { x: 62, z: 0 },
-            { x: 0, z: -62 },
-          ];
-    // Shuffle sectors each match
+        : this.coverPoints.length > 0
+          ? this.coverPoints.map((p) => ({ x: p.x, z: p.z }))
+          : [
+              { x: -maxSpread * 0.65, z: -maxSpread * 0.65 },
+              { x: maxSpread * 0.65, z: -maxSpread * 0.65 },
+              { x: maxSpread * 0.65, z: maxSpread * 0.65 },
+              { x: -maxSpread * 0.65, z: maxSpread * 0.65 },
+              { x: 0, z: 0 },
+            ];
     for (let s = dropSectors.length - 1; s > 0; s--) {
       const rIdx = Math.floor(Math.random() * (s + 1));
       const tmp = dropSectors[s];
@@ -279,19 +290,18 @@ export class BattleRoyaleManager {
       dropSectors[rIdx] = tmp;
     }
 
-    // All 15 AI bots board the helicopter and parachute toward staggered POIs
+    const jitter = Math.min(20, maxSpread * 0.25);
     for (let i = 0; i < 15; i++) {
       const isAlly = i < squadAllyCount;
       const squadId = isAlly ? 0 : isSquad ? Math.floor((i - squadAllyCount) / 3) + 1 : i + 1;
       const team: TeamColor = isAlly ? playerTeam : enemyTeam;
 
-      // Squadmates drop in same sector as their squad; solos get distinct sectors
       const sectorIdx = isAlly ? 0 : isSquad ? squadId % dropSectors.length : i % dropSectors.length;
       const poi = dropSectors[sectorIdx];
       const targetPos = new THREE.Vector3(
-        THREE.MathUtils.clamp(poi.x + (Math.random() - 0.5) * 20, -78, 78),
+        THREE.MathUtils.clamp(poi.x + (Math.random() - 0.5) * jitter, -maxSpread, maxSpread),
         0,
-        THREE.MathUtils.clamp(poi.z + (Math.random() - 0.5) * 20, -78, 78)
+        THREE.MathUtils.clamp(poi.z + (Math.random() - 0.5) * jitter, -maxSpread, maxSpread)
       );
       const dropDelay = isAlly ? 2.0 + i * 0.5 : 1.0 + (i / 15) * 9.8 + Math.random() * 0.8;
 
@@ -368,6 +378,8 @@ export class BattleRoyaleManager {
       burstRemaining: 0,
       burstCooldown: 1.4 + Math.random() * 1.2,
       shotIntervalTimer: 0,
+      losTimer: (id % 4) * 0.03,
+      lastCanSee: false,
       flashTimer: 0,
       staggerTimer: 0,
       downed: false,
@@ -675,14 +687,15 @@ export class BattleRoyaleManager {
     if (!this.warmupActive && !isAirbornePhase) {
       this.zoneElapsed += dt;
       const t = this.zoneElapsed;
+      const zScale = this.mapBoundsHalf / 88;
       if (t < 85) {
-        this.zoneRadius = THREE.MathUtils.lerp(92, 64, t / 85);
+        this.zoneRadius = THREE.MathUtils.lerp(92 * zScale, 64 * zScale, t / 85);
       } else if (t < 160) {
-        this.zoneRadius = THREE.MathUtils.lerp(64, 38, (t - 85) / 75);
+        this.zoneRadius = THREE.MathUtils.lerp(64 * zScale, 38 * zScale, (t - 85) / 75);
       } else if (t < 225) {
-        this.zoneRadius = THREE.MathUtils.lerp(38, 17, (t - 160) / 65);
+        this.zoneRadius = THREE.MathUtils.lerp(38 * zScale, 17 * zScale, (t - 160) / 65);
       } else {
-        this.zoneRadius = THREE.MathUtils.lerp(17, 4.5, Math.min(1, (t - 225) / 50));
+        this.zoneRadius = THREE.MathUtils.lerp(17 * zScale, 4.5, Math.min(1, (t - 225) / 50));
       }
       this.syncZoneMeshes();
     }
@@ -932,11 +945,23 @@ export class BattleRoyaleManager {
       b.velocity.x = THREE.MathUtils.lerp(b.velocity.x, desiredDir.x * spd, Math.min(1, dt * 8));
       b.velocity.z = THREE.MathUtils.lerp(b.velocity.z, desiredDir.z * spd, Math.min(1, dt * 8));
 
-      b.position.x += b.velocity.x * dt;
-      this.resolveAxis(b, 'x', b.velocity.x * dt);
-      b.position.z += b.velocity.z * dt;
-      this.resolveAxis(b, 'z', b.velocity.z * dt);
-      b.position.y = this.sampleGroundY(b.position.x, b.position.z, b.position.y + 0.4);
+      if (this.collision.meshCollider) {
+        b.position.x += b.velocity.x * dt;
+        b.position.z += b.velocity.z * dt;
+        this.collision.meshCollider.resolveCylinderHorizontal(
+          b.position,
+          b.velocity,
+          b.radius,
+          1.75,
+          0.44
+        );
+      } else {
+        b.position.x += b.velocity.x * dt;
+        this.resolveAxis(b, 'x', b.velocity.x * dt);
+        b.position.z += b.velocity.z * dt;
+        this.resolveAxis(b, 'z', b.velocity.z * dt);
+      }
+      b.position.y = this.sampleGroundY(b.position.x, b.position.z, b.position.y + 0.45);
       b.rig.root.position.copy(b.position);
 
       const lookAtPos = targetPos ?? navTarget;
@@ -981,13 +1006,18 @@ export class BattleRoyaleManager {
     // Brief landing grace period unless fighting at close quarters (prevents 15s instant wipes)
     if (targetBot && b.lootGraceTimer > 0 && dist > 14) return;
 
-    const canSee = hasTacticalLineOfSight(
-      this.losRaycaster,
-      b.position,
-      targetPos,
-      this.arenaShootables,
-      this.callbacks.isSmokeBlocked
-    );
+    b.losTimer -= dt;
+    if (b.losTimer <= 0) {
+      b.losTimer = 0.12 + Math.random() * 0.04;
+      b.lastCanSee = hasTacticalLineOfSight(
+        this.losRaycaster,
+        b.position,
+        targetPos,
+        this.arenaShootables,
+        this.callbacks.isSmokeBlocked
+      );
+    }
+    const canSee = b.lastCanSee;
 
     if (b.burstRemaining > 0) {
       b.shotIntervalTimer -= dt;
@@ -1065,6 +1095,20 @@ export class BattleRoyaleManager {
   private computeAvoidance(pos: THREE.Vector3, forward: THREE.Vector3): THREE.Vector3 {
     const steer = new THREE.Vector3();
     if (forward.lengthSq() < 0.001) return steer;
+    if (this.collision.meshCollider) {
+      for (const ang of [0, 0.65, -0.65]) {
+        const cos = Math.cos(ang);
+        const sin = Math.sin(ang);
+        const fx = forward.x * cos - forward.z * sin;
+        const fz = forward.x * sin + forward.z * cos;
+        const hit = this.collision.meshCollider.probeHorizontal(pos.x, pos.y + 0.95, pos.z, fx, fz, 2.0);
+        if (hit) {
+          steer.x += hit.nx;
+          steer.z += hit.nz;
+        }
+      }
+      return steer;
+    }
     const px = pos.x + forward.x * 2.0;
     const pz = pos.z + forward.z * 2.0;
 
@@ -1113,17 +1157,7 @@ export class BattleRoyaleManager {
   }
 
   private sampleGroundY(x: number, z: number, maxStepY: number): number {
-    let highest = 0;
-    for (const box of this.collision.boxes) {
-      if (x > box.minX && x < box.maxX && z > box.minZ && z < box.maxZ) {
-        if (box.maxY <= maxStepY && box.maxY > highest) highest = box.maxY;
-      }
-    }
-    for (const ramp of this.collision.ramps) {
-      const ry = sampleRampHeight(ramp, x, z, 0.05);
-      if (ry !== null && ry <= maxStepY && ry > highest) highest = ry;
-    }
-    return highest;
+    return sampleArenaFloorY(this.collision, x, z, maxStepY, maxStepY - 0.45);
   }
 }
 

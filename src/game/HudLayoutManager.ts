@@ -1,6 +1,7 @@
 export type HudControlId =
   | 'hipFire'
   | 'adsFire'
+  | 'adsOnly'
   | 'crouch'
   | 'jump'
   | 'reload'
@@ -111,6 +112,18 @@ const CONTROL_SPECS: ControlSpec[] = [
     defaultYPct: 0.81,
     defaultScale: 1,
     defaultOpacity: 0.9,
+  },
+  {
+    id: 'adsOnly',
+    label: 'ADS (AIM)',
+    elementId: 'tb-ads-only',
+    previewW: 56,
+    previewH: 56,
+    circular: true,
+    defaultXPct: 0.84,
+    defaultYPct: 0.70,
+    defaultScale: 1,
+    defaultOpacity: 0.88,
   },
   {
     id: 'jump',

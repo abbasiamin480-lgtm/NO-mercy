@@ -1,3 +1,5 @@
+import type { MeshCollisionWorld } from './MeshCollider';
+
 export interface BoxCollider {
   minX: number;
   maxX: number;
@@ -22,6 +24,7 @@ export interface RampCollider {
 export interface ArenaCollisionWorld {
   boxes: BoxCollider[];
   ramps: RampCollider[];
+  meshCollider?: MeshCollisionWorld;
 }
 
 /**
@@ -73,4 +76,40 @@ export function sampleRampHeight(
 
   const clamped = Math.max(0, Math.min(1, t));
   return ramp.minY + clamped * (ramp.maxY - ramp.minY);
+}
+
+/**
+ * Samples the highest walkable ground surface at (x, z) at or below maxStepY.
+ * Works uniformly for procedural boxes/ramps and BVH triangle-mesh maps.
+ */
+export function sampleArenaFloorY(
+  collision: ArenaCollisionWorld,
+  x: number,
+  z: number,
+  maxStepY: number,
+  fallbackY = 0
+): number {
+  if (collision.meshCollider) {
+    const y = collision.meshCollider.sampleFloorHeight(x, z, maxStepY, 0.24);
+    if (y !== null) return y;
+    const anyY = collision.meshCollider.sampleFloorHeight(x, z, 100, 0.35);
+    return anyY !== null ? anyY : fallbackY;
+  }
+
+  let highest = 0;
+  for (let i = 0; i < collision.boxes.length; i++) {
+    const box = collision.boxes[i];
+    if (x > box.minX && x < box.maxX && z > box.minZ && z < box.maxZ) {
+      if (box.maxY <= maxStepY && box.maxY > highest) {
+        highest = box.maxY;
+      }
+    }
+  }
+  for (let i = 0; i < collision.ramps.length; i++) {
+    const ry = sampleRampHeight(collision.ramps[i], x, z, 0.05);
+    if (ry !== null && ry <= maxStepY && ry > highest) {
+      highest = ry;
+    }
+  }
+  return highest;
 }
